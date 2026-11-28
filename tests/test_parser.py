@@ -276,6 +276,63 @@ class TestChargeAndMultiplicityAreNotEstimated(unittest.TestCase):
         self.assertIsNone(data["mult"])
 
 
+class TestMalformedInputRobustness(unittest.TestCase):
+    """Regressions from the independent re-audit: corrupt files must not
+    hang, crash, or silently corrupt the parse."""
+
+    TRAJ_HEAD = """[Molden Format]
+[Atoms] Angs
+H 1 1 0.0 0.0 0.0
+H 2 1 0.74 0.0 0.0
+[GEOMETRIES] XYZ
+"""
+
+    def test_negative_frame_count_does_not_hang(self):
+        text = self.TRAJ_HEAD + "-3\nH 0.0 0.0 0.0\n2\ngood\nH 0.0 0.0 0.0\nH 0.74 0.0 0.0\n"
+        data = _parse(text)
+        self.assertEqual(len(data["scan_steps"]), 1)
+        self.assertEqual(data["scan_steps"][0]["atoms"], ["H", "H"])
+
+    def test_short_frame_does_not_eat_the_next_frame(self):
+        text = self.TRAJ_HEAD + (
+            "3\nbad\nH 0.0 0.0 0.0\nH 0.0 0.0 1.0\n"
+            "2\ngood\nH 0.0 0.0 0.0\nH 0.74 0.0 0.0\n"
+        )
+        data = _parse(text)
+        self.assertEqual(len(data["scan_steps"]), 1)
+        step = data["scan_steps"][0]
+        self.assertEqual(step["atoms"], ["H", "H"])
+        self.assertEqual(step["coords"], [[0.0, 0.0, 0.0], [0.74, 0.0, 0.0]])
+
+    def test_unreadable_mo_header_values_do_not_crash(self):
+        text = WATER_AU.replace("Ene= -0.5", "Ene= abc").replace(
+            "Occup= 2.0", "Occup= x", 1
+        )
+        data = _parse(text)
+        first = data["orbital_energies"][0]
+        self.assertEqual(first["energy"], 0.0)
+        self.assertEqual(first["occupation"], 0.0)
+        self.assertEqual(len(data["orbital_energies"]), 2)
+
+    def test_gto_primitive_overrun_is_an_error_not_silent_corruption(self):
+        text = """[Molden Format]
+[Atoms] Angs
+H 1 1 0.0 0.0 0.0
+H 1 2 0.0 0.0 0.74
+[GTO]
+1 0
+s 2 1.0
+1.0 1.0
+2 0
+s 1 1.0
+1.0 1.0
+0
+"""
+        parser = P.MoldenParser()
+        with self.assertRaises(P.MoldenFormatError):
+            parser.load_from_memory(text, "overrun.molden")
+
+
 class TestLooksLikeMolden(unittest.TestCase):
     def test_headers(self):
         self.assertTrue(P.looks_like_molden(WATER_AU))

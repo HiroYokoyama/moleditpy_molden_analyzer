@@ -368,6 +368,20 @@ class MoldenParser:
             else:
                 raw_shells.append((atom_idx, _SHELL_L[head], exps, c1))
 
+        # A shell whose primitive count overruns its block eats the next
+        # atom-index line as a primitive (it parses as two floats), which
+        # shifts that atom's shells onto the previous atom and leaves the
+        # atom itself bare — silently. Refuse instead.
+        covered = {atom for atom, _l, _e, _c in raw_shells}
+        missing = [
+            a + 1 for a in range(len(self.data["atoms"])) if a not in covered
+        ]
+        if missing:
+            raise MoldenFormatError(
+                f"[GTO] gives no shells for atom(s) {missing}; a shell's "
+                "primitive count may overrun its block"
+            )
+
         convention = self._detect_convention(raw_shells)
         self.data["coefficient_convention"] = convention
 
@@ -496,11 +510,25 @@ class MoldenParser:
                 if key == "sym":
                     cur["sym"] = val
                 elif key == "ene":
-                    cur["energy"] = _to_float(val)
+                    try:
+                        cur["energy"] = _to_float(val)
+                    except ValueError:
+                        logging.warning(
+                            "Molden: unreadable [MO] energy value %r; "
+                            "keeping 0.0",
+                            val,
+                        )
                 elif key == "spin":
                     cur["spin"] = "beta" if val.lower().startswith("b") else "alpha"
                 elif key == "occup":
-                    cur["occ"] = _to_float(val)
+                    try:
+                        cur["occ"] = _to_float(val)
+                    except ValueError:
+                        logging.warning(
+                            "Molden: unreadable [MO] occupation value %r; "
+                            "keeping 0.0",
+                            val,
+                        )
                 continue
             parts = s.split()
             if cur is None or len(parts) < 2:
@@ -669,17 +697,43 @@ class MoldenParser:
                 except ValueError:
                     i += 1
                     continue
+                if count <= 0:
+                    # A non-positive count cannot start a frame; advancing
+                    # by 2 + count would move the index backwards (or not
+                    # at all) and loop forever on a corrupt file.
+                    logging.warning(
+                        "Molden: ignoring invalid [GEOMETRIES] atom count %r",
+                        s.split()[0],
+                    )
+                    i += 1
+                    continue
                 atoms, coords = [], []
+                valid = True
                 for row in body[i + 2 : i + 2 + count]:
                     parts = row.split()
+                    if len(parts) < 4:
+                        valid = False
+                        break
                     try:
-                        coords.append([_to_float(p) for p in parts[1:4]])
-                    except (IndexError, ValueError):
+                        xyz = [_to_float(p) for p in parts[1:4]]
+                    except ValueError:
+                        valid = False
                         break
                     atoms.append(_element_symbol(parts[0], None))
-                if len(atoms) == count:
+                    coords.append(xyz)
+                if valid and len(atoms) == count:
                     frames.append((atoms, coords))
-                i += 2 + count
+                    i += 2 + count
+                else:
+                    # Malformed frame: resync one line at a time instead of
+                    # trusting the declared count, so a following intact
+                    # frame is still found instead of being eaten as rows.
+                    logging.warning(
+                        "Molden: skipping malformed [GEOMETRIES] frame at "
+                        "body line %d",
+                        i,
+                    )
+                    i += 1
 
         steps = []
         for k, (atoms, coords) in enumerate(frames):
