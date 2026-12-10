@@ -208,6 +208,22 @@ vib 2
 20.0
 """
 
+    def test_every_negative_frequency_is_imaginary(self):
+        """No magnitude cutoff: a -4.7 cm-1 mode is counted and marked soft."""
+        imaginary, soft = P.classify_imaginary([0.0] * 6 + [-521.4, -4.7, 120.0])
+        self.assertEqual(imaginary, [-521.4, -4.7])
+        self.assertEqual(soft, [-4.7])
+
+    def test_zero_modes_are_not_imaginary(self):
+        self.assertEqual(P.classify_imaginary([0.0] * 6 + [34.1]), ([], []))
+
+    def test_a_small_imaginary_mode_in_a_file_is_counted(self):
+        data = _parse(self.FREQ_TEXT.replace("1600.0", "-4.7"))
+        imaginary, soft = P.classify_imaginary(
+            [m["freq"] for m in data["frequencies"]]
+        )
+        self.assertEqual((imaginary, soft), ([-4.7], [-4.7]))
+
     def test_modes_intensities_and_vectors(self):
         data = _parse(self.FREQ_TEXT)
         self.assertEqual([m["freq"] for m in data["frequencies"]], [3500.0, 1600.0])

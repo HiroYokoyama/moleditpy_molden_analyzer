@@ -3,6 +3,14 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 0.2.0 — 2026-12-10
+
+Bugs that produced wrong results without any visible error are marked
+**Wrong results**, with the versions they affected and what to redo.
+
+- **Wrong results, 0.1.0: imaginary modes smaller than 10 cm-1 were not counted.** A mode such as -4.7 cm-1 was left out of the status label and the CLI summary, so a structure with a small imaginary mode was reported as a minimum. Every negative frequency is now counted; writers such as `orca_2mkl` print projected translations and rotations as 0.00, which is not negative. The status label and the CLI summary list the values and mark those above -10 cm-1 "may be numerical noise; check the mode". Recheck any minimum whose frequencies were read with 0.1.0.
+- **Frequencies window: real vibrations could be hidden, 0.1.0.** The mode list hid the first six (or five) modes whenever all of them were within 20 cm-1, taking them for translations and rotations. For a linear molecule whose lowest vibration is within 20 cm-1 (a small imaginary one included), that vibration was hidden. Only leading modes written as exactly 0.00 are now hidden, so every vibration is listed.
+
 ## 0.1.0 — 2026-11-28
 
 - First release. The plugin reads Molden files (`.molden`, `.molden.input`,

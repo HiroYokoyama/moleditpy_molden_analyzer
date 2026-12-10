@@ -61,6 +61,19 @@ class Summary(unittest.TestCase):
         self.assertIn("9G", sections)
 
 
+class ImaginaryModes(unittest.TestCase):
+    def test_every_imaginary_mode_is_listed_and_small_ones_are_marked(self):
+        data = {"frequencies": [{"freq": f} for f in [0.0] * 6 + [-521.4, -4.7, 900.0]]}
+        line = next(
+            t for t in M.summary_lines("x.molden", data) if t.startswith("Frequencies")
+        )
+        self.assertEqual(
+            line,
+            "Frequencies: 3 modes, 2 imaginary (-521.4, -4.7 cm-1; "
+            "1 below 10 cm-1 (may be numerical noise; check the mode))",
+        )
+
+
 class Json(unittest.TestCase):
     def test_the_whole_data_dict(self):
         code, out, _ = _run("parse", _sample("h2co_tzvp.molden.input"), "--json")

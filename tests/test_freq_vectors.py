@@ -20,7 +20,7 @@ F = gui_harness.load_isolated("freq_analysis")
 def _frequencies():
     trivial = [
         {"freq": v, "ir": 0.0, "raman": 0.0, "vector": [[0.0, 0.0, 0.0]] * 3}
-        for v in (0.01, 0.02, 0.03, 0.04, 0.05, 0.06)
+        for v in (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
     ]
     real = [
         {"freq": 1600.0, "ir": 55.0, "raman": 3.0, "vector": [[0.0, 0.1, 0.0]] * 3},

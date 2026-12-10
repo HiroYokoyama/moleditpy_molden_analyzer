@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QAction, QIcon, QDesktopServices
 from PySide6.QtCore import QSize, Qt, QObject, QEvent, QTimer, QUrl
 from .loading import load_molden_parser
-from .parser import IMAGINARY_FREQ_THRESHOLD
+from .parser import classify_imaginary, format_imaginary
 from .utils import (
     normalize_atom_symbol,
     determine_bonds_without_dummies,
@@ -186,22 +186,14 @@ class _DirectoryFilePicker(QDialog):
 
 
 def build_status_suffix(data: dict) -> tuple[str, int]:
-    """Suffix for the status label: imaginary-mode count.
-
-    Returns (suffix, imaginary_count). suffix is "" when there is no
-    frequency data or no imaginary modes. Uses the parser's noise threshold,
-    as the thermochemistry count does, so an unprojected -3 cm-1 rotation
-    does not flag a minimum as a saddle point.
-    """
-    freqs = data.get("frequencies") or []
-    if not freqs:
-        return "", 0
-    imag = [f for f in freqs if f.get("freq", 0) < -IMAGINARY_FREQ_THRESHOLD]
+    """Suffix for the status label listing every imaginary mode; returns (suffix, count)."""
+    freqs = [f.get("freq", 0.0) for f in data.get("frequencies") or []]
+    imag, soft = classify_imaginary(freqs)
     if not imag:
         return "", 0
     n = len(imag)
     label = "imaginary mode" if n == 1 else "imaginary modes"
-    return f" ({n} {label})", n
+    return f" ({n} {label}: {format_imaginary(imag, soft)})", n
 
 
 class MoldenAnalyzerDialog(QDialog):
