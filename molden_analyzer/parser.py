@@ -16,6 +16,8 @@ __all__ = [
     "MoldenParser",
     "MoldenFormatError",
     "IMAGINARY_FREQ_THRESHOLD",
+    "classify_imaginary",
+    "format_imaginary",
     "BOHR_TO_ANG",
     "looks_like_molden",
 ]
@@ -23,9 +25,29 @@ __all__ = [
 BOHR_TO_ANG = 0.529177210903
 HARTREE_TO_EV = 27.211386245988
 
-#: Modes below -this (cm^-1) count as imaginary; smaller negative values are
-#: numerical noise from unprojected rotations and translations.
+#: Imaginary vibrations smaller than this (cm^-1) are counted but marked "soft":
+#: often numerical noise (methyl rotors, grid, loose convergence), but not always.
 IMAGINARY_FREQ_THRESHOLD = 10.0
+
+
+def classify_imaginary(freqs):
+    """Every negative frequency, and the soft ones above -IMAGINARY_FREQ_THRESHOLD."""
+    imaginary = [f for f in freqs if f < 0]
+    soft = [f for f in imaginary if f > -IMAGINARY_FREQ_THRESHOLD]
+    return imaginary, soft
+
+
+def format_imaginary(imaginary, soft):
+    """'-521.4, -4.7 cm-1; 1 below 10 cm-1 (may be numerical noise; check the mode)', or '' when there are none."""
+    if not imaginary:
+        return ""
+    text = ", ".join(f"{f:.1f}" for f in imaginary) + " cm-1"
+    if soft:
+        text += (
+            f"; {len(soft)} below {IMAGINARY_FREQ_THRESHOLD:.0f} cm-1"
+            " (may be numerical noise; check the mode)"
+        )
+    return text
 
 _ELEMENTS = (
     "X H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co "

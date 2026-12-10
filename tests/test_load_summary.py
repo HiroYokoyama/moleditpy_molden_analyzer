@@ -178,7 +178,7 @@ class TestBuildStatusSuffix(unittest.TestCase):
     def test_single_imaginary_mode(self):
         data = {"frequencies": [{"freq": 0.0}, {"freq": -123.45}, {"freq": 300.0}]}
         suffix, count = build_status_suffix(data)
-        self.assertEqual(suffix, " (1 imaginary mode)")
+        self.assertEqual(suffix, " (1 imaginary mode: -123.5 cm-1)")
         self.assertEqual(count, 1)
 
     def test_multiple_imaginary_modes(self):
@@ -190,8 +190,18 @@ class TestBuildStatusSuffix(unittest.TestCase):
             ]
         }
         suffix, count = build_status_suffix(data)
-        self.assertEqual(suffix, " (2 imaginary modes)")
+        self.assertEqual(suffix, " (2 imaginary modes: -450.1, -20.0 cm-1)")
         self.assertEqual(count, 2)
+
+    def test_a_small_imaginary_mode_is_counted_and_marked(self):
+        data = {"frequencies": [{"freq": 0.0}, {"freq": -4.7}, {"freq": 300.0}]}
+        suffix, count = build_status_suffix(data)
+        self.assertEqual(
+            suffix,
+            " (1 imaginary mode: -4.7 cm-1; 1 below 10 cm-1"
+            " (may be numerical noise; check the mode))",
+        )
+        self.assertEqual(count, 1)
 
     def test_freq_key_missing_defaults_to_zero(self):
         data = {"frequencies": [{}, {"freq": 100.0}]}
@@ -219,7 +229,7 @@ class TestStatusLabelSuffix(unittest.TestCase):
         dlg.update_file_info_labels()
         text = dlg.lbl_status.setText.call_args[0][0]
         style = dlg.lbl_status.setStyleSheet.call_args[0][0]
-        self.assertIn("(1 imaginary mode)", text)
+        self.assertIn("(1 imaginary mode: -123.5 cm-1)", text)
         self.assertIn("#fd7e14", style)
 
     def test_clean_freqs_no_suffix_and_green(self):

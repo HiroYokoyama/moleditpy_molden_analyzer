@@ -14,7 +14,12 @@ from collections import Counter
 
 from . import PLUGIN_VERSION
 from .loading import read_molden_text
-from .parser import IMAGINARY_FREQ_THRESHOLD, MoldenFormatError, MoldenParser
+from .parser import (
+    MoldenFormatError,
+    MoldenParser,
+    classify_imaginary,
+    format_imaginary,
+)
 
 PROGRAM = "Molden"
 _PACKAGE = __package__ or "molden_analyzer"
@@ -110,12 +115,13 @@ def summary_lines(path, data):
         lines.append(f"Geometries:  {len(steps)} steps")
         if data.get("scf_energy") is not None:
             lines.append(f"Last energy: {data['scf_energy']:.10f}")
-    modes = [m for m in data.get("frequencies") or [] if m.get("freq")]
+    all_freqs = [m.get("freq", 0.0) for m in data.get("frequencies") or []]
+    modes = [f for f in all_freqs if f]
     if modes:
-        imaginary = [m["freq"] for m in modes if m["freq"] < -IMAGINARY_FREQ_THRESHOLD]
+        imaginary, soft = classify_imaginary(all_freqs)
         text = f"Frequencies: {len(modes)} modes, {len(imaginary)} imaginary"
         if imaginary:
-            text += f" (lowest {min(imaginary):.1f} cm-1)"
+            text += f" ({format_imaginary(imaginary, soft)})"
         lines.append(text)
     for warning in data.get("warnings") or []:
         lines.append(f"Warning:     {warning}")

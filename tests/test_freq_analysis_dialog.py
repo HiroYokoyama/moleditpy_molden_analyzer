@@ -85,7 +85,7 @@ def _frequencies(n=None):
     """Six near-zero trivial modes followed by three real vibrations."""
     trivial = [
         {"freq": v, "ir": 0.0, "raman": 0.0, "vector": [[0.0, 0.0, 0.0]] * 3}
-        for v in (0.01, 0.02, 0.03, 0.04, 0.05, 0.06)
+        for v in (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
     ]
     real = [
         {
@@ -174,6 +174,32 @@ class TestPopulateList(_FreqCase):
         dlg.tree = _FakeTree()
         dlg.populate_list()
         self.assertEqual(dlg.tree.topLevelItemCount(), 4)
+
+    def test_a_small_imaginary_mode_after_five_zeros_is_listed(self):
+        """Linear molecule: the old 20 cm-1 rule hid its lowest vibration with them."""
+        freqs = _frequencies()
+        freqs[5]["freq"] = -4.7
+        dlg = F.FrequencyDialog(self.mw, freqs, self.atoms, self.coords, self.context)
+        dlg.tree = _FakeTree()
+        dlg.populate_list()
+        shown = [dlg.tree.topLevelItem(i).text(0) for i in range(4)]
+        self.assertEqual(shown, ["5", "6", "7", "8"])
+
+    def test_a_near_zero_mode_that_is_not_exactly_zero_is_listed(self):
+        freqs = _frequencies()
+        for f, v in zip(freqs[:6], (0.01, -3.1, 2.0, 0.0, 5.5, -0.4)):
+            f["freq"] = v
+        dlg = F.FrequencyDialog(self.mw, freqs, self.atoms, self.coords, self.context)
+        dlg.tree = _FakeTree()
+        dlg.populate_list()
+        self.assertEqual(dlg.tree.topLevelItemCount(), 9)
+
+    def test_a_list_of_only_zeros_is_shown_in_full(self):
+        freqs = _frequencies(6)
+        dlg = F.FrequencyDialog(self.mw, freqs, self.atoms, self.coords, self.context)
+        dlg.tree = _FakeTree()
+        dlg.populate_list()
+        self.assertEqual(dlg.tree.topLevelItemCount(), 6)
 
     def test_nothing_is_hidden_when_no_modes_are_trivial(self):
         freqs = _frequencies()
