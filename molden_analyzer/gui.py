@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QAction, QIcon, QDesktopServices
 from PySide6.QtCore import QSize, Qt, QObject, QEvent, QTimer, QUrl
+from .fixed_theme import FixedTheme
 from .loading import load_molden_parser
 from .parser import classify_imaginary, format_imaginary
 from .utils import (
@@ -214,6 +215,7 @@ class MoldenAnalyzerDialog(QDialog):
         self.setAcceptDrops(True)  # enable folder/file drag-and-drop
         self._positioned = False
         self.init_ui()
+        self._fixed_theme = FixedTheme(self)
 
         # Install global picking logic
         self._click_filter = None
