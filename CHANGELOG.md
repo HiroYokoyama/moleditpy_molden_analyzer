@@ -3,6 +3,10 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 0.2.1 — 2026-12-11
+
+- The analyzer keeps its light look when the operating system is in dark mode. The main window and every analysis dialog opened from it had turned black, with some menu, label and button text drawn white on light backgrounds and unreadable.
+
 ## 0.2.0 — 2026-12-10
 
 Bugs that produced wrong results without any visible error are marked

@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Molden Analyzer plugin."""
 
 PLUGIN_NAME = "Molden Analyzer"
-PLUGIN_VERSION = "0.2.0"
+PLUGIN_VERSION = "0.2.1"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Analyzer for Molden files (.molden, .molden.input, .mold) from ORCA, "
