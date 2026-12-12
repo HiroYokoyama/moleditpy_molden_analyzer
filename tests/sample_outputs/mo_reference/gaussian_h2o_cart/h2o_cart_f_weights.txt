@@ -1,0 +1,13 @@
+HOMO MO 5, LUMO MO 6 (1-based)
+O f weight = sum of squared coefficients on O XXX..ZZZ functions / sum over all AOs
+chosen: MO 49 (largest O f weight among virtuals)
+  MO   49  E=   5.60315 Eh  O-f weight=0.829
+  MO   55  E=   6.54673 Eh  O-f weight=0.470
+  MO   53  E=   6.46044 Eh  O-f weight=0.394
+  MO   56  E=   6.77848 Eh  O-f weight=0.347
+  MO   50  E=   6.29126 Eh  O-f weight=0.317
+  MO   57  E=   6.81160 Eh  O-f weight=0.312
+  MO   61  E=   8.42863 Eh  O-f weight=0.300
+  MO   59  E=   7.05324 Eh  O-f weight=0.253
+  MO   51  E=   6.40743 Eh  O-f weight=0.251
+  MO   54  E=   6.52304 Eh  O-f weight=0.229
