@@ -29,7 +29,7 @@ parser.load_from_memory(
     "[Molden Format]\\n[Atoms] (AU)\\nH 1 1 0.0 0.0 1.4\\n", "fresh.molden"
 )
 assert parser.data["atoms"] == ["H"]
-assert abs(parser.data["coords"][0][2] - 1.4 * 0.529177210903) < 1e-12
+assert abs(parser.data["coords"][0][2] - 1.4 * 0.529177249) < 1e-12
 assert parser.data["charge"] is None and parser.data["mult"] is None
 """
     result = subprocess.run(

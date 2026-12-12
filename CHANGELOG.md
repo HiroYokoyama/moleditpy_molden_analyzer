@@ -3,6 +3,11 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 0.3.1 — 2026-12-12
+
+- Files with `[Atoms] AU` (ORCA's `orca_2mkl`, PySCF and most other writers): the Bohr coordinates were converted to Angstrom with 0.529177210903 and back with 0.529177249, the MO engine's value, so the engine saw the molecule 7.2e-8 smaller than the file. Max |C^T S C - 1| of the Ni(CO)4 def2-QZVP reference was 2.4e-6 instead of 6.2e-10, and of the triplet CH2 reference 3.5e-7 instead of 9.5e-11. The drawn orbitals change by far less than the precision of a cube file. One constant (0.529177249) is now used for both directions, as in the other result analyzers; Angstrom coordinates read from such a file are 7.2e-8 larger. ([#19](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/19))
+- New permanent reference tests: triplet CH2 (ORCA UKS, per spin) and Cartesian H2O (PySCF, `[6d] [10f]`) against the programs' own cubes.
+
 ## 0.3.0 — 2026-12-12
 
 Correctness release.

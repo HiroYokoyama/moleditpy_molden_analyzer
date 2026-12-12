@@ -22,7 +22,9 @@ __all__ = [
     "looks_like_molden",
 ]
 
-BOHR_TO_ANG = 0.529177210903
+# The MO engine and dialog convert back with this value, so Bohr input
+# round-trips exactly.
+BOHR_TO_ANG = 0.529177249
 HARTREE_TO_EV = 27.211386245988
 
 #: Imaginary vibrations smaller than this (cm^-1) are counted but marked "soft":

@@ -201,3 +201,19 @@ class TestMOTableElectronvolts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBohrRoundTrip(unittest.TestCase):
+    """Bohr coordinates reach the MO engine unchanged."""
+
+    def test_parser_uses_the_engine_constant(self):
+        P = gui_harness.load_isolated("parser")
+        text = (
+            "[Molden Format]\n[Atoms] AU\nO 1 8 0.0 0.0 1.2345678901\n"
+            "H 2 1 0.0 1.4 -0.5\n"
+        )
+        parser = P.MoldenParser()
+        parser.load_from_memory(text, "rt.molden")
+        z_bohr = parser.data["coords"][0][2] / 0.529177249
+        self.assertAlmostEqual(z_bohr, 1.2345678901, places=14)
+        self.assertEqual(P.BOHR_TO_ANG, 0.529177249)
