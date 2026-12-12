@@ -30,7 +30,7 @@ geometry-step windows draw their orbitals, mode arrows and structures into it.
 | `[Atoms]` (Angs or AU) | Structure in the 3D view |
 | `[GTO]`, `[5D]` `[5D7F]` `[5D10F]` `[7F]` `[9G]` | Basis set, spherical or Cartesian, s to g |
 | `[MO]` | Orbital list, energy diagram, cube generation and isosurfaces |
-| `[FREQ]`, `[FR-COORD]`, `[FR-NORM-COORD]`, `[INT]` | Normal modes and IR spectrum |
+| `[FREQ]`, `[FR-COORD]`, `[FR-NORM-COORD]`, `[INT]` | Normal modes and IR spectrum; the modes are animated at the `[FR-COORD]` geometry, while the structure and the orbitals stay at `[Atoms]` |
 | `[GEOCONV]`, `[GEOMETRIES]` (XYZ) | Optimization steps and energy profile |
 
 Orbitals are evaluated from the basis set and coefficients in the file and checked
@@ -44,6 +44,12 @@ shells, the coefficient normalization of Turbomole, CFOUR and Psi4 1.3.2 or earl
 is recognised by which convention makes the orbitals normalized, and the
 coefficients are rescaled; when none does, the orbitals are drawn as written with a
 warning.
+
+HOMO, LUMO, HOMO-n and LUMO+n are ranked by orbital energy within each spin, with
+an orbital counted as occupied above 0.1 electrons, so files that list `[MO]` by
+symmetry block (Molpro, Dalton) are labelled the same way as files listed by energy.
+The command line prints the frontier orbitals of each spin of an unrestricted file
+on its own line. Steps and modes are numbered from 1, as the file numbers them.
 
 A Molden file records neither the charge nor the multiplicity, and the plugin
 does not estimate them: both are reported as unknown, and no bond orders are

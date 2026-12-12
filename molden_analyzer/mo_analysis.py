@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QBrush
-from .utils import get_default_export_path, notify
+from .utils import frontier_offsets, get_default_export_path, notify
 from .settings import load_section, save_section
 import logging
 
@@ -397,22 +397,20 @@ class MODialog(QDialog):
                 s = "restricted"  # fallback using restricted logic for unknown strings if any
             spin_mos[s].append(mo)
 
-        # HOMO = the highest-indexed occupied orbital, not the occupied
-        # *count* - 1: fractional-occupation output (FOD, natural orbitals)
-        # leaves gaps, and counting labelled a mid-manifold orbital HOMO.
-        spin_homo_idx = {}
+        # HOMO/LUMO by energy within each spin, not by position: Molpro and
+        # Dalton list [MO] by symmetry block, where the highest-indexed
+        # occupied orbital is merely the last occupied one of the last irrep.
+        frontier = {}
         for s, mos in spin_mos.items():
-            occupied = []
-            for i, mo in enumerate(mos):
-                if mo.get("occ", mo.get("occupation", 0.0)) <= 0.1:
-                    continue
-                try:
-                    # "id" may arrive as the string dict key; the display path
-                    # below parses it the same way.
-                    occupied.append(int(mo.get("id", mo.get("index", i))))
-                except (TypeError, ValueError):
-                    occupied.append(i)
-            spin_homo_idx[s] = max(occupied) if occupied else -1
+            energies = []
+            for mo in mos:
+                e = mo.get("energy_eh", mo.get("energy", None))
+                if e is None and mo.get("energy_ev") is not None:
+                    e = mo["energy_ev"] / HARTREE_TO_EV
+                energies.append(e if e is not None else 0.0)
+            occs = [mo.get("occ", mo.get("occupation", 0.0)) for mo in mos]
+            for pos, off in frontier_offsets(energies, occs).items():
+                frontier[id(mos[pos])] = off
 
         # Display order: Reversed (High Energy Top)
         # We need to sort global list carefully if mixing spins?
@@ -431,23 +429,6 @@ class MODialog(QDialog):
             mo_idx_val = mo.get("id", mo.get("index", i))
             spin = mo.get("spin", "restricted")
 
-            # Determine if HOMO/LUMO for this specific spin channel
-            # We need the index OF THIS MO within its spin group
-            # Since self.mo_list is sorted, we can find it?
-            # Or just use the ID? Usually ID corresponds to index.
-            # Let's use the ID if available, assuming 0-based index.
-
-            local_idx = -1
-            try:
-                local_idx = int(mo_idx_val)
-            except (TypeError, ValueError) as e:
-                logging.warning(
-                    "MO: could not parse MO index %r as an integer: %s", mo_idx_val, e
-                )
-
-            if spin in spin_homo_idx:
-                h = spin_homo_idx[spin]
-
             display_id = str(mo_idx_val)
 
             label_id = display_id
@@ -457,10 +438,11 @@ class MODialog(QDialog):
                 label_id += " (b)"
 
             # Label Separation
+            # diff: this orbital's rank from its own spin's HOMO by energy
+            # (0 HOMO, 1 LUMO, -n HOMO-n, n + 1 LUMO+n), see frontier_offsets.
             homo_lumo_label = ""
-            if spin in spin_homo_idx:
-                diff = local_idx - h
-
+            diff = frontier.get(id(mo))
+            if spin in spin_mos and diff is not None:
                 if diff == 0:
                     homo_lumo_label = "HOMO"
                 elif diff == 1:
@@ -527,8 +509,9 @@ class MODialog(QDialog):
         iterator = QTreeWidgetItemIterator(self.tree)
         while iterator.value():
             item = iterator.value()
-            # Check column 1 for Label "HOMO"
-            if "HOMO" in item.text(1):
+            # The HOMO itself: rows follow the file's order, which need not be
+            # the energy order, so a HOMO-n row can come first.
+            if item.text(1) == "HOMO":
                 self.tree.setCurrentItem(item)
                 self.tree.scrollToItem(
                     item, QAbstractItemView.ScrollHint.PositionAtCenter

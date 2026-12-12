@@ -246,6 +246,28 @@ def describe_contents(data: dict) -> tuple[str, bool]:
     return ", ".join(parts), bool(mos or modes or steps or atoms)
 
 
+#: Occupation above which an orbital counts as occupied (fractional and
+#: natural-orbital occupations included).
+OCC_THRESHOLD = 0.1
+
+
+def frontier_offsets(energies, occupations, threshold=OCC_THRESHOLD):
+    """Offset from the HOMO per position of one spin's orbitals, ranked by energy.
+
+    0 is the HOMO, -n HOMO-n, 1 the LUMO and n + 1 LUMO+n. Occupied orbitals
+    are ranked downward from the highest energy, virtual ones upward from the
+    lowest, so a file listed by symmetry block (Molpro, Dalton) is labelled
+    as one listed by energy; equal energies keep the file's order.
+    """
+    occupied = [i for i, o in enumerate(occupations) if o > threshold]
+    virtual = [i for i, o in enumerate(occupations) if o <= threshold]
+    occupied.sort(key=lambda i: (energies[i], i), reverse=True)
+    virtual.sort(key=lambda i: (energies[i], i))
+    offsets = {i: -rank for rank, i in enumerate(occupied)}
+    offsets.update({i: rank + 1 for rank, i in enumerate(virtual)})
+    return offsets
+
+
 def _host_context(owner):
     """Resolve the host PluginContext via context/parent_dlg/freq_dialog/parent()."""
     if owner is None:

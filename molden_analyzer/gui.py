@@ -1055,7 +1055,10 @@ class MoldenAnalyzerDialog(QDialog):
             QMessageBox.warning(self, "No Data", "No frequency data found.")
             return
         atoms = self.parser.data.get("atoms", [])
-        coords = self.parser.data.get("coords", [])
+        # The modes' own geometry ([FR-COORD]), which may differ from [Atoms].
+        coords = self.parser.data.get("freq_coords") or self.parser.data.get(
+            "coords", []
+        )
 
         # Ensure only one instance is open
         if getattr(self, "freq_dlg", None) is not None and self.freq_dlg is not None:

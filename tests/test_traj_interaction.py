@@ -253,8 +253,11 @@ class TestHoverTooltip(_TrajCase):
         self.dlg.annot.set_visible.assert_called_with(True)
 
     def test_the_tooltip_names_the_step(self):
+        # The second point is step 2, as in the info label and the CSV.
         self._hover(index=1)
-        self.assertIn("Step 1", self.dlg.annot.set_text.call_args.args[0])
+        self.assertTrue(
+            self.dlg.annot.set_text.call_args.args[0].startswith("Step 2\n")
+        )
 
     def test_the_tooltip_reports_the_displayed_energy(self):
         self._hover(index=1)

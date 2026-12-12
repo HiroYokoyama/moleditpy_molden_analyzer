@@ -101,6 +101,19 @@ class TestLaunchers(_LauncherCase):
             self.dlg.show_mo_analyzer()
         sub.assert_called_once()
 
+    def test_vibrations_are_animated_at_their_own_geometry(self):
+        """[FR-COORD] may differ from [Atoms]; the modes belong to [FR-COORD]."""
+        self.parser.data = {
+            "frequencies": [{"freq": 1600.0}],
+            "atoms": ["O"],
+            "coords": [[0.0, 0.0, 0.0]],
+            "freq_coords": [[0.0, 0.0, 0.1]],
+        }
+        self.dlg.freq_dlg = None
+        with patch.object(G, "FrequencyDialog") as sub:
+            self.dlg.show_freq()
+        self.assertEqual(sub.call_args.args[3], [[0.0, 0.0, 0.1]])
+
     def test_opening_a_window_redraws_the_structure(self):
         self.parser.data = {"mo_coeffs": {"0": {"energy": -1.0}}}
         self.dlg.mo_dlg = None

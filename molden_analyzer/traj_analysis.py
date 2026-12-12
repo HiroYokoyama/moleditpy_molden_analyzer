@@ -598,7 +598,7 @@ class TrajectoryResultDialog(QDialog):
                 if v is None:
                     v = s.get("dist", None)
                 if v is None:
-                    v = float(i)
+                    v = float(i + 1)
                 x.append(v)
 
             xlabel = "Scan Coordinate"
@@ -608,7 +608,8 @@ class TrajectoryResultDialog(QDialog):
             ]:
                 xlabel = "Path Distance (Angstrom)"
         else:
-            x = list(range(len(self.steps)))
+            # Steps are numbered from 1, as in the info label, CSV and CLI.
+            x = list(range(1, len(self.steps) + 1))
             xlabel = "Step"
 
         y = self.display_energies
@@ -701,9 +702,9 @@ class TrajectoryResultDialog(QDialog):
             if x_val is None:
                 x_val = self.steps[idx].get("dist", None)
             if x_val is None:
-                x_val = float(idx)
+                x_val = float(idx + 1)
         else:
-            x_val = idx
+            x_val = idx + 1
 
         # Red circle
         (self._highlight_marker,) = self.canvas.axes.plot(
@@ -1035,11 +1036,11 @@ class TrajectoryResultDialog(QDialog):
                 coord_txt = f"Coord: {cv:.6f}\n" if cv is not None else ""
 
                 if abs_h is None:
-                    text = f"Step {idx}\n{coord_txt}energy not recorded"
+                    text = f"Step {idx + 1}\n{coord_txt}energy not recorded"
                 elif self.show_relative:
-                    text = f"Step {idx}\n{coord_txt}{val:.8f} {self.current_unit}\n(Abs: {abs_h:.10f} Eh)"
+                    text = f"Step {idx + 1}\n{coord_txt}{val:.8f} {self.current_unit}\n(Abs: {abs_h:.10f} Eh)"
                 else:
-                    text = f"Step {idx}\n{coord_txt}{val:.8f} {self.current_unit}"
+                    text = f"Step {idx + 1}\n{coord_txt}{val:.8f} {self.current_unit}"
                 self.annot.set_text(text)
                 self.annot.set_visible(True)
                 self.canvas.draw_idle()

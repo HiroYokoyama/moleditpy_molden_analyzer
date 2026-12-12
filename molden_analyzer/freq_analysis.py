@@ -808,10 +808,11 @@ class FrequencyDialog(QDialog):
 
             raw_freq = f["freq"]  # unscaled — used to decide imaginary
             freq_val = raw_freq * a + b  # scaled — shown in the column
-            # Columns: Mode | Scaled | Unscaled | IR | Raman
+            # Columns: Mode | Scaled | Unscaled | IR | Raman. Mode is 1-based,
+            # as the file's "vibration N"; the readers subtract one.
             item = QTreeWidgetItem(
                 [
-                    str(i),
+                    str(i + 1),
                     f"{freq_val:.2f}",
                     f"{raw_freq:.2f}",
                     f"{f.get('ir', 0.0):.2f}",
@@ -906,7 +907,7 @@ class FrequencyDialog(QDialog):
         root = self.tree.invisibleRootItem()
         for i in range(root.childCount()):
             item = root.child(i)
-            idx = int(item.text(0))
+            idx = int(item.text(0)) - 1
             raw_freq = self.frequencies[idx]["freq"]  # unscaled
             item.setText(1, f"{raw_freq * a + b:.2f}")
             # Re-apply (or remove) imaginary colouring using unscaled value
@@ -955,7 +956,7 @@ class FrequencyDialog(QDialog):
         while it.value():
             tree_item = it.value()
             try:
-                if int(tree_item.text(0)) == target_idx:
+                if int(tree_item.text(0)) - 1 == target_idx:
                     self.tree.setCurrentItem(tree_item)
                     self.tree.scrollToItem(
                         tree_item, QAbstractItemView.ScrollHint.PositionAtCenter
@@ -974,7 +975,7 @@ class FrequencyDialog(QDialog):
         """Handle a mode tree selection change: sync the spectrum highlight and redraw the 3D view."""
         if not current:
             return
-        idx = int(current.text(0))
+        idx = int(current.text(0)) - 1
 
         # Update spectrum highlight if window is open
         if self.spectrum_win:
