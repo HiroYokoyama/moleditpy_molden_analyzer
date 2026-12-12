@@ -201,6 +201,13 @@ molecule is stored in Angstrom, so the engine converts on the way in
 negative voxel count on the `NX` line means the grid is already in Angstrom —
 `vis._build_grid` honours that flag rather than converting unconditionally.
 
+Every conversion between Bohr and Angstrom uses 0.529177249, the value
+`mo_engine.py` and `vis.py` use. The parser converts `[Atoms] AU` with it
+(`parser.BOHR_TO_ANG`), so the engine's shell centres are the file's Bohr
+coordinates exactly. Before 0.3.1 it used 0.529177210903, which scaled the
+molecule by 7.2e-8 and limited C^T S C of the Ni(CO)4 def2-QZVP reference to
+2.4e-6; with one constant it is 6.2e-10.
+
 Cube values are written Z-fastest (C order); PyVista's `StructuredGrid`
 expects points X-fastest (F order), which is why `_build_grid` reshapes and
 re-flattens rather than passing the array straight through.

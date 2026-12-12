@@ -16,8 +16,11 @@ What is checked, and what was measured (2026-12, numpy 2.5):
 (a) C S C^T = 1 for every MO of both files, with S the analytic overlap of
     the engine's own basis functions (coefficient_conventions.overlap_matrix,
     itself checked against grid quadrature in test_bugfix_molden_mo.py).
-        TZVP  max |C S C^T - 1| = 9.3e-07     tolerance 1e-5
-        QZVP  max |C S C^T - 1| = 2.4e-06     tolerance 1e-5
+        TZVP  max |C S C^T - 1| = 2.9e-10     tolerance 1e-8
+        QZVP  max |C S C^T - 1| = 6.2e-10     tolerance 1e-8
+    Before 0.3.1 the parser converted the file's Bohr coordinates with
+    another constant than the engine converts back with, so the shell
+    centres were 7.2e-8 off and these came out 9.3e-7 and 2.4e-6.
     The convention detection reports "standard" for both. It does so
     without computing a norm: every d/f/g shell of these files is pure
     ([5D7F9G]), and the Cartesian writers differ only for Cartesian shells.
@@ -85,7 +88,7 @@ REF_DIR = os.path.join(
 JOBS = {"tzvp": (293, (41, 42, 246, 247)), "qzvp": (540, (41, 42, 468, 471))}
 FG_MOS = {("tzvp", 246), ("tzvp", 247), ("qzvp", 468), ("qzvp", 471)}
 
-ORTHO_TOL = 1e-5
+ORTHO_TOL = 1e-8
 MAX_DIFF_TOL = 2e-4  # times max|cube|
 REL_L2_TOL = 2e-4
 COS_TOL = 1e-6  # 1 - cosine
