@@ -1,0 +1,6 @@
+PySCF 2.14.0
+RHF/cc-pVTZ cart=True  nao=65  E=-76.0577222956 Eh  converged=True
+HOMO: MO 5 (1-based), 4 (0-based), E=-0.505334 Eh, f share=0.020
+LUMO: MO 6 (1-based), 5 (0-based), E=0.132222 Eh, f share=0.002
+f virtual: MO 57 (1-based), 56 (0-based), E=7.241959 Eh, f share=1.590
+top f-share virtuals (1-based): 57:1.590, 61:1.105, 59:1.033, 54:0.925, 49:0.916
