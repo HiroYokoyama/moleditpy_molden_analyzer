@@ -190,6 +190,8 @@ class MoldenParser:
             "mos": [],
             "is_unrestricted": False,
             "frequencies": [],
+            # Geometry the normal modes belong to: [FR-COORD] when present.
+            "freq_coords": [],
             "scan_steps": [],
             "converged": False,
             "scf_energy": None,
@@ -659,7 +661,18 @@ class MoldenParser:
             self.data["atomic_numbers"] = [_SYMBOL_TO_Z.get(a.upper(), 0) for a in fr_atoms]
             n_atoms = len(fr_atoms)
         elif fr_atoms:
-            self.data["coords"] = fr_coords
+            # The structure stays at [Atoms], where parse_basis_set placed
+            # the basis functions; only the vibrations use [FR-COORD].
+            shift = max(
+                math.dist(a, b) for a, b in zip(self.data["coords"], fr_coords)
+            )
+            if shift > 1e-3:
+                self.data["warnings"].append(
+                    f"[FR-COORD] differs from [Atoms] by up to {shift:.4f} Angstrom; "
+                    "orbitals and the structure are shown at [Atoms], the "
+                    "vibrations at [FR-COORD]."
+                )
+        self.data["freq_coords"] = fr_coords if fr_atoms else self.data["coords"]
 
         current = None
         for line in self._body("FR-NORM-COORD"):

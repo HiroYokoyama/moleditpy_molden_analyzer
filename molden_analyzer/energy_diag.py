@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QRect
 from PySide6.QtGui import QPainter, QPen, QColor, QFont, QAction
 
+from .utils import frontier_offsets
+
 #: CODATA 2018 Hartree energy in eV.
 HARTREE_TO_EV = 27.211386245988
 
@@ -699,20 +701,17 @@ class EnergyDiagramDialog(QDialog):
         padding_left = 10  # Space from column start
 
         def find_somo_indices(energies_a, occ_a, energies_b, occ_b):  # pylint: disable=unused-argument
-            # energies_a/energies_b are unused: SOMO is derived from occupation counts alone,
-            # assuming orbitals are already energy-sorted from index 0.
+            # energies_b is unused: SOMO is the top n_alpha - n_beta alpha orbitals.
             """Find orbitals where Alpha is occupied but Beta is not (SOMO)"""
-            somo_indices = set()
-
             # Use threshold 0.1 to avoid numerical precision errors
             n_alpha = sum(1 for o in occ_a if o > OCC_THRESHOLD)
             n_beta = sum(1 for o in occ_b if o > OCC_THRESHOLD)
 
-            start_somo = n_beta
-            end_somo = n_alpha
-            for i in range(start_somo, end_somo):
-                somo_indices.add(i)
-            return somo_indices
+            # Ranked by energy: the file may list [MO] by symmetry block.
+            offsets = frontier_offsets(energies_a, occ_a, OCC_THRESHOLD)
+            return {
+                i for i, off in offsets.items() if -(n_alpha - n_beta) < off <= 0
+            }
 
         if self.is_uhf:
             somo_set = find_somo_indices(
@@ -758,10 +757,8 @@ class EnergyDiagramDialog(QDialog):
                 painter.drawText(int(title_x), y_title_base, line)
                 y_title_base += 15
 
-            homo_idx = -1
-            for i, o in enumerate(occs):
-                if o > OCC_THRESHOLD:
-                    homo_idx = i
+            # Offset from the HOMO by energy (0 HOMO, 1 LUMO), not by position.
+            offsets = frontier_offsets(energies, occs, OCC_THRESHOLD)
 
             # Lists
             occupied_items = []
@@ -808,8 +805,9 @@ class EnergyDiagramDialog(QDialog):
                     pen = QPen(color, 2)
 
                     is_somo = is_alpha_col and i_orig in somo_set
-                    is_homo = i_orig == homo_idx
-                    is_lumo = i_orig == homo_idx + 1
+                    offset = offsets[i_orig]
+                    is_homo = offset == 0
+                    is_lumo = offset == 1
 
                     # Highlight important levels
                     if is_somo or is_homo or is_lumo:
@@ -856,15 +854,10 @@ class EnergyDiagramDialog(QDialog):
 
                     if is_roks_somo:
                         label_txt = "SOMO"
-                    elif i_orig <= homo_idx:
-                        diff = homo_idx - i_orig
-                        if diff == 0:
-                            label_txt = "HOMO"
-                        else:
-                            label_txt = f"HOMO-{diff}"
+                    elif offset <= 0:
+                        label_txt = "HOMO" if offset == 0 else f"HOMO-{-offset}"
                     else:
-                        diff = i_orig - (homo_idx + 1)
-                        label_txt = "LUMO" if diff == 0 else f"LUMO+{diff}"
+                        label_txt = "LUMO" if offset == 1 else f"LUMO+{offset - 1}"
 
                     if label_txt:
                         painter.setPen(QColor("black"))

@@ -162,10 +162,11 @@ class TestPopulateList(_FreqCase):
         self.dlg.populate_list()
         self.assertEqual(self.tree.topLevelItemCount(), 3)
 
-    def test_listed_modes_keep_their_original_indices(self):
+    def test_listed_modes_keep_their_file_numbers(self):
         self.dlg.populate_list()
         shown = [self.tree.topLevelItem(i).text(0) for i in range(3)]
-        self.assertEqual(shown, ["6", "7", "8"])
+        # 1-based, as the file's "vibration N": modes 7-9 of nine.
+        self.assertEqual(shown, ["7", "8", "9"])
 
     def test_five_trivial_modes_are_hidden_for_a_linear_molecule(self):
         freqs = _frequencies()
@@ -183,7 +184,7 @@ class TestPopulateList(_FreqCase):
         dlg.tree = _FakeTree()
         dlg.populate_list()
         shown = [dlg.tree.topLevelItem(i).text(0) for i in range(4)]
-        self.assertEqual(shown, ["5", "6", "7", "8"])
+        self.assertEqual(shown, ["6", "7", "8", "9"])
 
     def test_a_near_zero_mode_that_is_not_exactly_zero_is_listed(self):
         freqs = _frequencies()

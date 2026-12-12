@@ -89,6 +89,69 @@ vibration 1
         self.assertEqual(data["atomic_numbers"], [8, 1])
 
 
+class FrCoordKeepsTheOrbitalGeometry(unittest.TestCase):
+    """ORCA's water with a vibration whose [FR-COORD] O-H is 0.02 Bohr longer."""
+
+    SAMPLE = os.path.join(os.path.dirname(__file__), "sample_outputs", "h2o_qzvp.molden.input")
+    VIB = """[FREQ]
+3700.0
+[FR-COORD]
+O 0.0 0.0 0.2216648755
+H 0.0 1.4509006286 -0.8866595020
+H 0.0 -1.4509006286 -0.8866595020
+[FR-NORM-COORD]
+vibration 1
+0.0 0.0 -0.07
+0.0 0.42 0.56
+0.0 -0.42 0.56
+"""
+
+    def setUp(self):
+        with open(self.SAMPLE, encoding="utf-8") as fh:
+            self.plain = _parse(fh.read())
+        with open(self.SAMPLE, encoding="utf-8") as fh:
+            text = fh.read()
+        self.data = _parse(text.replace("[GTO]", self.VIB + "[GTO]", 1))
+
+    def test_structure_stays_where_the_basis_functions_are(self):
+        self.assertEqual(self.data["coords"], self.plain["coords"])
+        origins = {tuple(sh["origin"]) for sh in self.data["basis_set_shells"]}
+        self.assertEqual(origins, {tuple(c) for c in self.data["coords"]})
+        self.assertAlmostEqual(self.data["coords"][1][1], 1.4309006286 * P.BOHR_TO_ANG)
+
+    def test_vibrations_keep_their_own_geometry(self):
+        self.assertAlmostEqual(self.data["freq_coords"][1][1], 1.4509006286 * P.BOHR_TO_ANG)
+        self.assertEqual(len(self.data["frequencies"][0]["vector"]), 3)
+
+    def test_the_difference_is_reported(self):
+        warnings = [w for w in self.data["warnings"] if "[FR-COORD]" in w]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("0.0106 Angstrom", warnings[0])
+
+    def test_the_cli_writes_the_orbital_geometry(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        src = os.path.join(tmp, "h2o_freq.molden")
+        with open(self.SAMPLE, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(src, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("[GTO]", self.VIB + "[GTO]", 1))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(CLI.main(["xyz", src]), 0)
+        h_row = out.getvalue().splitlines()[3].split()
+        self.assertAlmostEqual(float(h_row[2]), 1.4309006286 * P.BOHR_TO_ANG, places=5)
+
+    def test_matching_geometries_add_no_warning(self):
+        with open(self.SAMPLE, encoding="utf-8") as fh:
+            text = fh.read()
+        data = _parse(
+            text.replace("[GTO]", self.VIB.replace("1.4509006286", "1.4309006286") + "[GTO]", 1)
+        )
+        self.assertFalse([w for w in data["warnings"] if "[FR-COORD]" in w])
+        self.assertEqual(data["coords"], self.plain["coords"])
+
+
 class XyzFallbackEnergyIsNeverAnInteger(unittest.TestCase):
     @staticmethod
     def _energies(comment):

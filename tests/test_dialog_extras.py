@@ -179,7 +179,8 @@ class _FreqCase(unittest.TestCase):
 class TestFreqModeSelection(_FreqCase):
     def test_selecting_by_item_highlights_the_matching_row(self):
         self.dlg.select_mode_by_item({"_orig_idx": 7})
-        self.assertEqual(self.dlg.tree.currentItem().text(0), "7")
+        # Mode 8 in the file's 1-based numbering.
+        self.assertEqual(self.dlg.tree.currentItem().text(0), "8")
 
     def test_selecting_none_clears_the_tree_selection(self):
         self.dlg.spectrum_win = MagicMock()
@@ -205,7 +206,8 @@ class TestFreqModeSelection(_FreqCase):
         row = self.dlg.tree.topLevelItem(0)
         with patch.object(self.dlg, "update_view"):
             self.dlg.on_mode_selected(row, None)
-        self.assertEqual(self.dlg.current_mode_idx, int(row.text(0)))
+        self.assertEqual(row.text(0), "7")
+        self.assertEqual(self.dlg.current_mode_idx, 6)
 
     def test_clearing_the_row_selection_is_ignored(self):
         self.dlg.current_mode_idx = 7

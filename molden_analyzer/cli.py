@@ -20,6 +20,7 @@ from .parser import (
     classify_imaginary,
     format_imaginary,
 )
+from .utils import OCC_THRESHOLD
 
 PROGRAM = "Molden"
 _PACKAGE = __package__ or "molden_analyzer"
@@ -59,16 +60,17 @@ def _formula(atoms):
     return "".join(s + (str(counts[s]) if counts[s] > 1 else "") for s in order)
 
 
-def _frontier(orbitals):
-    """HOMO and LUMO energies in Eh, alpha or restricted, or None."""
+def _frontier(orbitals, spins=("restricted", "alpha")):
+    """HOMO and LUMO energies in Eh of the orbitals of *spins*, or None."""
     homo = lumo = None
     for orb in orbitals or []:
-        if orb.get("spin", "restricted") not in ("restricted", "alpha"):
+        if orb.get("spin", "restricted") not in spins:
             continue
         energy = orb.get("energy_eh", orb.get("energy"))
         if energy is None:
             continue
-        if orb.get("occupation", orb.get("occ", 0)) > 0:
+        # The MO table's rule: a trace occupation (natural orbitals) is empty.
+        if orb.get("occupation", orb.get("occ", 0)) > OCC_THRESHOLD:
             homo = energy if homo is None else max(homo, energy)
         else:
             lumo = energy if lumo is None else min(lumo, energy)
@@ -104,12 +106,17 @@ def summary_lines(path, data):
     if orbitals:
         kind = "unrestricted" if data.get("is_unrestricted") else "restricted"
         lines.append(f"Orbitals:    {len(orbitals)} ({kind})")
-    homo, lumo = _frontier(orbitals)
-    if homo is not None and lumo is not None:
-        lines.append(
-            f"HOMO/LUMO:   {homo * _HARTREE_TO_EV:.3f} / {lumo * _HARTREE_TO_EV:.3f} eV "
-            f"(gap {(lumo - homo) * _HARTREE_TO_EV:.3f} eV)"
-        )
+    if data.get("is_unrestricted"):
+        channels = (("HOMO/LUMO a: ", ("alpha",)), ("HOMO/LUMO b: ", ("beta",)))
+    else:
+        channels = (("HOMO/LUMO:   ", ("restricted", "alpha")),)
+    for label, spins in channels:
+        homo, lumo = _frontier(orbitals, spins)
+        if homo is not None and lumo is not None:
+            lines.append(
+                f"{label}{homo * _HARTREE_TO_EV:.3f} / {lumo * _HARTREE_TO_EV:.3f} eV "
+                f"(gap {(lumo - homo) * _HARTREE_TO_EV:.3f} eV)"
+            )
     steps = data.get("scan_steps") or []
     if steps:
         lines.append(f"Geometries:  {len(steps)} steps")

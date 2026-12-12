@@ -593,8 +593,8 @@ class TestPopulateListUnscaledColumn(unittest.TestCase):
         dlg.spin_sf_b._val = 0.0
         dlg.populate_list()
         item = self._item0(dlg)
-        # col 0: mode index
-        self.assertEqual(item.text(0), "0")
+        # col 0: mode number, 1-based as the file's "vibration 1"
+        self.assertEqual(item.text(0), "1")
         # col 1: scaled
         self.assertAlmostEqual(float(item.text(1)), 2000.0 * 0.90, places=1)
         # col 2: unscaled
