@@ -1,0 +1,10 @@
+# HCN <-> HNC transition state search with an exact starting Hessian
+! B3LYP def2-SVP OptTS Freq
+%pal nprocs 4 end
+%maxcore 2000
+%geom Calc_Hess true end
+* xyz 0 1
+  C   0.00   0.00   0.00
+  N   0.00   0.00   1.18
+  H   1.10   0.00   0.60
+*

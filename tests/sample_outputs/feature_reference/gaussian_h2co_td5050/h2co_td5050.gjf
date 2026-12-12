@@ -1,0 +1,13 @@
+%chk=h2co_td5050.chk
+%nprocshared=4
+%mem=4GB
+#P B3LYP/def2SVP TD(50-50,NStates=6)
+
+Formaldehyde TD-DFT, singlets and triplets
+
+0 1
+C   0.000   0.000   0.000
+O   0.000   0.000   1.205
+H   0.000   0.940  -0.590
+H   0.000  -0.940  -0.590
+
