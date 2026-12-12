@@ -1,0 +1,12 @@
+%chk=h2o_cart.chk
+%nprocshared=4
+%mem=4GB
+#P B3LYP/cc-pVTZ 6D 10F Pop=Full GFInput IOp(6/7=3)
+
+H2O B3LYP/cc-pVTZ Cartesian 6D 10F, r(OH)=0.9572 A, HOH=104.52 deg
+
+0 1
+O   0.00000000   0.00000000   0.00000000
+H   0.75695033   0.00000000   0.58588228
+H  -0.75695033   0.00000000   0.58588228
+

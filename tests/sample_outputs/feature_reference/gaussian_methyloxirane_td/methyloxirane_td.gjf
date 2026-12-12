@@ -1,0 +1,29 @@
+%chk=methyloxirane_td.chk
+%nprocshared=4
+%mem=4GB
+#P B3LYP/def2SVP Opt
+
+(R)-methyloxirane (C[C@@H]1CO1), B3LYP/def2-SVP optimization
+
+0 1
+C     -1.201617    -0.157321     0.261011
+C      0.022239     0.416991    -0.357298
+C      1.382361    -0.167319    -0.087997
+O      0.926822     1.025023     0.570657
+H     -0.993086    -0.625451     1.228658
+H     -1.634653    -0.915956    -0.398012
+H     -1.949124     0.626718     0.416176
+H     -0.161571     0.921267    -1.295942
+H      1.459693    -1.068365     0.507076
+H      2.148937    -0.055586    -0.844329
+
+--Link1--
+%chk=methyloxirane_td.chk
+%nprocshared=4
+%mem=4GB
+#P B3LYP/def2SVP TD(NStates=10) Geom=Check Guess=Read
+
+(R)-methyloxirane TD-DFT at the optimized geometry
+
+0 1
+

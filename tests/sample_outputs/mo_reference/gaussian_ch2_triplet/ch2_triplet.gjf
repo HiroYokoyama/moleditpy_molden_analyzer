@@ -1,0 +1,12 @@
+%chk=ch2_triplet.chk
+%nprocshared=4
+%mem=4GB
+#P UB3LYP/def2TZVP Pop=Full GFInput IOp(6/7=3)
+
+Triplet CH2, r(CH)=1.078 A, HCH=133.9 deg
+
+0 3
+C   0.00000   0.00000   0.00000
+H   0.99210   0.00000   0.42210
+H  -0.99210   0.00000   0.42210
+
