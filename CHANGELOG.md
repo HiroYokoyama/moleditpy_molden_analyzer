@@ -3,6 +3,10 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 0.4.0 — 2026-12-12
+
+- **Spherical h (`l=5`) and i (`l=6`) shells in the MO window.** Molden files containing h and i functions (such as `orca_2mkl` `cc-pV5Z` and `cc-pV6Z` outputs) are now evaluated in 3D, with `orca_2mkl`'s `m = ±3, ±4` sign inversion extended to `l = 5` and `l = 6` and verified by analytic `C^T S C = I` and point-by-point against `orca_plot` and PySCF cubes (`tests/test_mo_reference_molden_high_l.py`). Shells beyond i (`l >= 7`) raise `UnsupportedBasisError`.
+
 ## 0.3.2 — 2026-12-12
 
 - **Wrong results, all earlier versions: HOMO and LUMO were the wrong orbitals in files that list `[MO]` by symmetry block**, as Molpro and Dalton write them. The labels were counted from the highest-numbered occupied orbital, which in such a file is the last occupied orbital of the last irrep. For the water def2-QZVP sample regrouped by C2v irrep with Molpro labels, the MO table, the energy diagram and the Compare MOs window called 1b2 (row 67, -14.578 eV) the HOMO instead of 1b1 (row 44, -8.676 eV), 2b2 (+1.873 eV) the LUMO instead of 4a1 (+0.149 eV), and a virtual orbital at +370.8 eV "HOMO-1"; the table opened on the wrong orbital and its cube had a cosine of 3e-9 with ORCA's HOMO cube instead of 1 - 2e-11. The energy diagram's SOMO highlighting had the same fault. Labels are now ranked by energy within each spin (occupied by the 0.1 occupation threshold); files listed by energy, such as ORCA's, PySCF's and Psi4's, keep exactly the labels they had. **Redo HOMO/LUMO figures, cubes and gaps taken from Molpro or Dalton Molden files.** ([#21](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/21))

@@ -28,18 +28,18 @@ geometry-step windows draw their orbitals, mode arrows and structures into it.
 | Section | Used for |
 |---|---|
 | `[Atoms]` (Angs or AU) | Structure in the 3D view |
-| `[GTO]`, `[5D]` `[5D7F]` `[5D10F]` `[7F]` `[9G]` | Basis set, spherical or Cartesian, s to g |
+| `[GTO]`, `[5D]` `[5D7F]` `[5D10F]` `[7F]` `[9G]` | Basis set, spherical s to i (and Cartesian d to g) |
 | `[MO]` | Orbital list, energy diagram, cube generation and isosurfaces |
 | `[FREQ]`, `[FR-COORD]`, `[FR-NORM-COORD]`, `[INT]` | Normal modes and IR spectrum; the modes are animated at the `[FR-COORD]` geometry, while the structure and the orbitals stay at `[Atoms]` |
 | `[GEOCONV]`, `[GEOMETRIES]` (XYZ) | Optimization steps and energy profile |
 
 Orbitals are evaluated from the basis set and coefficients in the file and checked
-against cube files that ORCA wrote for the same orbitals (restricted and
-unrestricted, def2-TZVP and def2-QZVP up to g functions): they agree to the
+against cube files that ORCA and PySCF wrote for the same orbitals (restricted and
+unrestricted, up to `cc-pV5Z` h and `cc-pV6Z` i functions): they agree to the
 precision the cube is printed at. Two writer conventions are handled
 automatically: contraction coefficients given for normalized primitives or with
 the primitive norm folded in (as `orca_2mkl` writes them), and the inverted signs
-`orca_2mkl` uses for the f(±3) and g(±3, ±4) components. For Cartesian d, f and g
+`orca_2mkl` uses for the f(±3) and g/h/i(±3, ±4) components. For Cartesian d, f and g
 shells, the coefficient normalization of Turbomole, CFOUR and Psi4 1.3.2 or earlier
 is recognised by which convention makes the orbitals normalized, and the
 coefficients are rescaled; when none does, the orbitals are drawn as written with a
