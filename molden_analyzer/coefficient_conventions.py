@@ -145,8 +145,9 @@ def _convention_factors(engine, convention):
     factors = np.ones(engine.n_basis)
     for sh in engine.shells:
         if sh["type"] >= 2 and not sh.get("pure", True):
-            comp = convention[sh["type"]]
-            factors[sh["start_idx"] : sh["start_idx"] + len(comp)] = comp
+            comp = convention.get(sh["type"])
+            if comp is not None:
+                factors[sh["start_idx"] : sh["start_idx"] + len(comp)] = comp
     return factors
 
 

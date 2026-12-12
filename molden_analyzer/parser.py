@@ -504,7 +504,12 @@ class MoldenParser:
     #: Spherical components whose sign orca_2mkl writes inverted relative to
     #: the standard real solid harmonics the Molden format (and every other
     #: writer) uses. Verified against ORCA's own cube output.
-    ORCA_INVERTED_COMPONENTS = {3: (3, -3), 4: (3, -3, 4, -4)}
+    ORCA_INVERTED_COMPONENTS = {
+        3: (3, -3),
+        4: (3, -3, 4, -4),
+        5: (3, -3, 4, -4),
+        6: (3, -3, 4, -4),
+    }
 
     def _component_signs(self, n_vec):
         """Per-basis-function sign applied to MO coefficients on reading."""

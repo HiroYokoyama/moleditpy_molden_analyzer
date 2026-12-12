@@ -402,22 +402,22 @@ class TestUnsupportedShellsAreRejected(unittest.TestCase):
     def _shells(*types):
         return [{**_s_shell(), "type": t} for t in types]
 
-    def test_an_h_shell_is_rejected(self):
+    def test_a_k_shell_is_rejected(self):
         with self.assertRaises(BasisSetEngineErrors):
-            BasisSetEngine(self._shells(0, 5))
+            BasisSetEngine(self._shells(0, 7))
 
     def test_the_message_names_the_shell_letter(self):
         with self.assertRaises(BasisSetEngineErrors) as ctx:
-            BasisSetEngine(self._shells(5))
-        self.assertIn("H shell", str(ctx.exception))
+            BasisSetEngine(self._shells(7))
+        self.assertIn("K shell", str(ctx.exception))
 
     def test_an_out_of_range_type_is_rejected(self):
         with self.assertRaises(BasisSetEngineErrors):
             BasisSetEngine(self._shells(99))
 
-    def test_s_through_g_are_all_accepted(self):
-        eng = BasisSetEngine(self._shells(0, 1, 2, 3, 4))
-        self.assertEqual(eng.n_basis, 1 + 3 + 5 + 7 + 9)
+    def test_s_through_i_are_all_accepted(self):
+        eng = BasisSetEngine(self._shells(0, 1, 2, 3, 4, 5, 6))
+        self.assertEqual(eng.n_basis, 1 + 3 + 5 + 7 + 9 + 11 + 13)
 
     def test_later_shells_keep_their_offsets(self):
         """The reason the skip mattered: indices after it must stay right."""

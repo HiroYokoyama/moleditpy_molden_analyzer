@@ -1,0 +1,89 @@
+#INFO: **** input file is /tmp/work/job.py ****
+from pyscf import gto, scf
+from pyscf.tools import molden, cubegen
+import sys
+name, basis, cart = sys.argv[1], sys.argv[2], sys.argv[3] == "cart"
+atom = """O    0.0000000000   0.0000000000   0.0000000000
+H    0.7569503273   0.0000000000   0.5858822766
+H   -0.7569503273   0.0000000000   0.5858822766"""
+mol = gto.M(atom=atom, basis=basis, cart=cart, verbose=4, output=name + ".out")
+mf = scf.RHF(mol); mf.conv_tol = 1e-11; mf.kernel()
+molden.from_scf(mf, name + ".molden")
+nocc = mol.nelectron // 2
+for label, i in (("homo", nocc - 1), ("lumo", nocc), ("mid", mf.mo_coeff.shape[1] // 2), ("high", mf.mo_coeff.shape[1] - 5)):
+    cubegen.orbital(mol, f"{name}_{label}_mo{i+1}.cube", mf.mo_coeff[:, i], nx=80, ny=80, nz=80)
+#INFO: ******************** input file end ********************
+
+
+System: uname_result(system='Linux', node='compute-node', release='7.0.0-38-generic', version='#38~24.04.4-Ubuntu SMP PREEMPT_DYNAMIC Mon Sep 14 16:37:11 UTC 2', machine='x86_64')  Threads 32
+Python 3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]
+numpy 2.3.3  scipy 1.16.0  h5py 3.14.0
+Date: Sat Dec 12 21:20:33 2026
+PySCF version 2.14.0
+PySCF path  /opt/qc-progs/python3-venv/lib/python3.12/site-packages/pyscf
+
+[CONFIG] conf_file None
+[INPUT] verbose = 4
+[INPUT] num. atoms = 3
+[INPUT] num. electrons = 10
+[INPUT] charge = 0
+[INPUT] spin (= nelec alpha-beta = 2S) = 0
+[INPUT] symmetry False subgroup None
+[INPUT] Mole.unit = angstrom
+[INPUT] Cartesian GTO integrals (6d 10f)
+[INPUT] Symbol           X                Y                Z      unit          X                Y                Z       unit  Magmom
+[INPUT]  1 O      0.000000000000   0.000000000000   0.000000000000 AA    0.000000000000   0.000000000000   0.000000000000 Bohr   0.0
+[INPUT]  2 H      0.756950327300   0.000000000000   0.585882276600 AA    1.430428808497   0.000000000000   1.107157044011 Bohr   0.0
+[INPUT]  3 H     -0.756950327300   0.000000000000   0.585882276600 AA   -1.430428808497   0.000000000000   1.107157044011 Bohr   0.0
+
+nuclear repulsion = 9.19496485432722
+number of shells = 50
+number of NR pGTOs = 289
+number of NR cGTOs = 266
+basis = cc-pv5z
+ecp = {}
+CPU time:         2.53
+
+
+******** <class 'pyscf.scf.hf.RHF'> ********
+method = RHF
+initial guess = minao
+damping factor = 0
+level_shift factor = 0
+DIIS = <class 'pyscf.scf.diis.CDIIS'>
+diis_start_cycle = 1
+diis_space = 8
+diis_damp = 0
+SCF conv_tol = 1e-11
+SCF conv_tol_grad = None
+SCF max_cycles = 50
+direct_scf = True
+direct_scf_tol = 1e-13
+chkfile to save SCF result = /tmp/tmpnbwiwdrb
+max_memory 4000 MB (current use 100 MB)
+Set gradient conv threshold to 3.16228e-06
+Initial guess from minao.
+init E= -75.8881669492911
+  HOMO = -0.479829274535291  LUMO = 0.0431744277041624  gap/eV = 14.23166
+cycle= 1 E= -76.030821926003  delta_E= -0.143  |g|= 0.443  |ddm|=  2.5
+  HOMO = -0.434858730516858  LUMO = 0.075805594867969  gap/eV = 13.89588
+cycle= 2 E= -76.0565651323409  delta_E= -0.0257  |g|= 0.263  |ddm|= 0.718
+  HOMO = -0.516506312577359  LUMO = 0.0761095614367306  gap/eV = 16.12590
+cycle= 3 E= -76.0670147322028  delta_E= -0.0104  |g|= 0.0262  |ddm|= 0.256
+  HOMO = -0.509196113484631  LUMO = 0.0785268680798445  gap/eV = 15.99276
+cycle= 4 E= -76.0671673492883  delta_E= -0.000153  |g|= 0.00597  |ddm|= 0.0463
+  HOMO = -0.509972706651084  LUMO = 0.0785948095919728  gap/eV = 16.01574
+cycle= 5 E= -76.0671820173246  delta_E= -1.47e-05  |g|= 0.00127  |ddm|= 0.0215
+  HOMO = -0.510087748566782  LUMO = 0.0785851548980787  gap/eV = 16.01861
+cycle= 6 E= -76.0671829921191  delta_E= -9.75e-07  |g|= 0.000244  |ddm|= 0.00727
+  HOMO = -0.510164483280501  LUMO = 0.0785839024975807  gap/eV = 16.02066
+cycle= 7 E= -76.0671830328399  delta_E= -4.07e-08  |g|= 4.03e-05  |ddm|= 0.000903
+  HOMO = -0.510171983905199  LUMO = 0.0785844545884764  gap/eV = 16.02088
+cycle= 8 E= -76.0671830338235  delta_E= -9.84e-10  |g|= 5.02e-06  |ddm|= 0.000253
+  HOMO = -0.510171655895473  LUMO = 0.0785847372242259  gap/eV = 16.02088
+cycle= 9 E= -76.067183033835  delta_E= -1.15e-11  |g|= 5.86e-07  |ddm|= 7.32e-05
+  HOMO = -0.510171793865315  LUMO = 0.0785847553544876  gap/eV = 16.02088
+cycle= 10 E= -76.0671830338354  delta_E= -4.12e-13  |g|= 1.6e-07  |ddm|= 6.87e-06
+  HOMO = -0.5101718066669  LUMO = 0.0785847555213337  gap/eV = 16.02088
+Extra cycle  E= -76.0671830338351  delta_E= 3.41e-13  |g|= 7.36e-08  |ddm|= 3.54e-07
+converged SCF energy = -76.0671830338351

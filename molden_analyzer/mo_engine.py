@@ -205,11 +205,8 @@ class BasisSetEngine:
 
     def _normalization_prefactor(self, alpha, l, m, n):  # noqa: E741
         L = l + m + n
-        fact = {0: 1, 1: 1, 2: 2, 3: 6, 4: 24, 5: 120}
-        fact2 = {0: 1, 1: 2, 2: 24, 3: 720, 4: 40320, 5: 3628800}
-
-        num = (8 * alpha) ** L * fact[l] * fact[m] * fact[n]
-        den = fact2[l] * fact2[m] * fact2[n]
+        num = (8 * alpha) ** L * self.fact[l] * self.fact[m] * self.fact[n]
+        den = self.fact2[l] * self.fact2[m] * self.fact2[n]
         return ((2 * alpha / np.pi) ** 0.75) * np.sqrt(num / den)
 
     def _prepare_definitions(self):
@@ -286,9 +283,11 @@ class BasisSetEngine:
             8: 20922789888000,
         }  # (2n)! values
 
-        # Add F- and G-shells dynamically with proper normalization
+        # Add F-, G-, H- and I-shells dynamically with proper normalization
         self._add_f_shell_defs()
         self._add_g_shell_defs()
+        self._add_h_shell_defs()
+        self._add_i_shell_defs()
 
     def _get_n_cart_part(self, l, m, n):  # noqa: E741
         """Angular part of the Cartesian Gaussian normalization.
@@ -430,6 +429,42 @@ class BasisSetEngine:
 
         self.basis_definitions[4] = self._build_sph_defs(g_polys)
 
+    def _add_h_shell_defs(self):
+        """Generate H-shell (L=5) definitions, in Molden's m order 0,+1,-1,..."""
+        h_polys = [
+            [(8.0, (0, 0, 5)), (-40.0, (2, 0, 3)), (-40.0, (0, 2, 3)), (15.0, (4, 0, 1)), (30.0, (2, 2, 1)), (15.0, (0, 4, 1))],
+            [(8.0, (1, 0, 4)), (-12.0, (3, 0, 2)), (-12.0, (1, 2, 2)), (1.0, (5, 0, 0)), (2.0, (3, 2, 0)), (1.0, (1, 4, 0))],
+            [(8.0, (0, 1, 4)), (-12.0, (2, 1, 2)), (-12.0, (0, 3, 2)), (1.0, (4, 1, 0)), (2.0, (2, 3, 0)), (1.0, (0, 5, 0))],
+            [(2.0, (2, 0, 3)), (-2.0, (0, 2, 3)), (-1.0, (4, 0, 1)), (1.0, (0, 4, 1))],
+            [(2.0, (1, 1, 3)), (-1.0, (3, 1, 1)), (-1.0, (1, 3, 1))],
+            [(8.0, (3, 0, 2)), (-24.0, (1, 2, 2)), (-1.0, (5, 0, 0)), (2.0, (3, 2, 0)), (3.0, (1, 4, 0))],
+            [(24.0, (2, 1, 2)), (-8.0, (0, 3, 2)), (-3.0, (4, 1, 0)), (-2.0, (2, 3, 0)), (1.0, (0, 5, 0))],
+            [(1.0, (4, 0, 1)), (-6.0, (2, 2, 1)), (1.0, (0, 4, 1))],
+            [(1.0, (3, 1, 1)), (-1.0, (1, 3, 1))],
+            [(1.0, (5, 0, 0)), (-10.0, (3, 2, 0)), (5.0, (1, 4, 0))],
+            [(5.0, (4, 1, 0)), (-10.0, (2, 3, 0)), (1.0, (0, 5, 0))],
+        ]
+        self.basis_definitions[5] = self._build_sph_defs(h_polys)
+
+    def _add_i_shell_defs(self):
+        """Generate I-shell (L=6) definitions, in Molden's m order 0,+1,-1,..."""
+        i_polys = [
+            [(16.0, (0, 0, 6)), (-120.0, (2, 0, 4)), (-120.0, (0, 2, 4)), (90.0, (4, 0, 2)), (180.0, (2, 2, 2)), (90.0, (0, 4, 2)), (-5.0, (6, 0, 0)), (-15.0, (4, 2, 0)), (-15.0, (2, 4, 0)), (-5.0, (0, 6, 0))],
+            [(8.0, (1, 0, 5)), (-20.0, (3, 0, 3)), (-20.0, (1, 2, 3)), (5.0, (5, 0, 1)), (10.0, (3, 2, 1)), (5.0, (1, 4, 1))],
+            [(8.0, (0, 1, 5)), (-20.0, (2, 1, 3)), (-20.0, (0, 3, 3)), (5.0, (4, 1, 1)), (10.0, (2, 3, 1)), (5.0, (0, 5, 1))],
+            [(16.0, (2, 0, 4)), (-16.0, (0, 2, 4)), (-16.0, (4, 0, 2)), (16.0, (0, 4, 2)), (1.0, (6, 0, 0)), (1.0, (4, 2, 0)), (-1.0, (2, 4, 0)), (-1.0, (0, 6, 0))],
+            [(16.0, (1, 1, 4)), (-16.0, (3, 1, 2)), (-16.0, (1, 3, 2)), (1.0, (5, 1, 0)), (2.0, (3, 3, 0)), (1.0, (1, 5, 0))],
+            [(8.0, (3, 0, 3)), (-24.0, (1, 2, 3)), (-3.0, (5, 0, 1)), (6.0, (3, 2, 1)), (9.0, (1, 4, 1))],
+            [(24.0, (2, 1, 3)), (-8.0, (0, 3, 3)), (-9.0, (4, 1, 1)), (-6.0, (2, 3, 1)), (3.0, (0, 5, 1))],
+            [(10.0, (4, 0, 2)), (-60.0, (2, 2, 2)), (10.0, (0, 4, 2)), (-1.0, (6, 0, 0)), (5.0, (4, 2, 0)), (5.0, (2, 4, 0)), (-1.0, (0, 6, 0))],
+            [(10.0, (3, 1, 2)), (-10.0, (1, 3, 2)), (-1.0, (5, 1, 0)), (1.0, (1, 5, 0))],
+            [(1.0, (5, 0, 1)), (-10.0, (3, 2, 1)), (5.0, (1, 4, 1))],
+            [(5.0, (4, 1, 1)), (-10.0, (2, 3, 1)), (1.0, (0, 5, 1))],
+            [(1.0, (6, 0, 0)), (-15.0, (4, 2, 0)), (15.0, (2, 4, 0)), (-1.0, (0, 6, 0))],
+            [(3.0, (5, 1, 0)), (-10.0, (3, 3, 0)), (3.0, (1, 5, 0))],
+        ]
+        self.basis_definitions[6] = self._build_sph_defs(i_polys)
+
     def _precompute_shells(self):
         """Prepare shell data for fast evaluation"""
         current_idx = 0
@@ -451,7 +486,7 @@ class BasisSetEngine:
                 )
                 raise UnsupportedBasisError(
                     f"This basis set contains {letter} shells, which the "
-                    "orbital renderer does not support (S through G only).\n\n"
+                    "orbital renderer does not support (S through I only).\n\n"
                     "Visualization is blocked rather than showing an orbital "
                     "that would be silently incorrect."
                 )

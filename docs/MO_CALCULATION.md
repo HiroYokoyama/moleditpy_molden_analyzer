@@ -75,6 +75,8 @@ Components per shell type, in Molden order:
 | 2 | D (spherical) | 5 | m = 0, +1, −1, +2, −2 |
 | 3 | F (spherical) | 7 | m = 0, +1, −1, +2, −2, +3, −3 |
 | 4 | G (spherical) | 9 | m = 0, +1, −1, …, +4, −4 |
+| 5 | H (spherical) | 11 | m = 0, +1, −1, …, +5, −5 |
+| 6 | I (spherical) | 13 | m = 0, +1, −1, …, +6, −6 |
 
 Spherical (`5D`/`7F`) functions for d and above are what the engine
 evaluates here; Cartesian shells are expanded in their own component
@@ -113,7 +115,7 @@ stays identical to the copies in the sibling analyzers.
 
 ## Refusing what cannot be rendered exactly
 
-Anything beyond G (H shells in `aug-cc-pV5Z`, `def2-QZVPP` on heavy elements)
+Anything beyond I (K shells, `l >= 7`, or Cartesian `l >= 5`)
 has no definitions here. `_precompute_shells` raises `UnsupportedBasisError`
 rather than skipping the shell: skipping left `start_idx` unset and
 `current_idx` unadvanced, so every later shell read the wrong slice of the MO
@@ -124,7 +126,7 @@ so.
 coefficient per basis function, so if `len(coeffs) != engine.n_basis` the basis set that was
 rebuilt is not the one the coefficients belong to — most often a shell
 `parser.parse_basis_set` did not recognise, since it only matches the letters
-`S P D F G`. That mismatch used to be absorbed by `min(len(raw), n_basis)`,
+`S P D F G H I` (and `SP`). That mismatch used to be absorbed by `min(len(raw), n_basis)`,
 which silently truncated the vector and left every coefficient after the gap
 paired with the wrong basis function.
 
@@ -191,6 +193,14 @@ a long time and neither was visually obvious.
 - **g shells** did divide by `N`, but used hand-typed angular prefactors that
   disagreed *between* components — `g(+2)` came out with about twice the norm
   of `g(+1)`, so lobes of one component dominated others in a mixed MO.
+- **`orca_2mkl` high-`l` sign conventions and writer omissions (0.4.0)**:
+  `orca_2mkl` inverts `m = ±3` (for `l >= 3`) and `m = ±4` (for `l >= 4`,
+  including `h` at `l = 5` and `i` at `l = 6`, while `m = ±5, ±6` are not
+  inverted). Without extending `ORCA_INVERTED_COMPONENTS` to `l = 5, 6`,
+  `C^T S C` deviates from the identity by `> 7` on `cc-pV6Z`. Note also an
+  upstream writer limitation: PySCF's `pyscf.tools.molden` sets `IGNORE_H =
+  True` by default and omits all `l >= 5` shells from `.molden` files, whereas
+  `orca_2mkl` writes spherical `h` and `i` shells in full.
 
 ## Grid and cube output
 
@@ -255,3 +265,16 @@ checks the whole chain from file to engine:
 - orbitals written in each Cartesian convention are recognised and restored
   to orthonormal to 1e-9, and as written are off by more than 0.05;
 - the coefficients the dialog sends to the worker are the rescaled ones.
+
+## Reference agreement (s through i)
+
+`tests/test_mo_reference_molden.py` and `tests/test_mo_reference_molden_high_l.py`
+check 12-decimal `orca_2mkl` and PySCF Molden files against analytic `C^T S C = I`
+and reference cubes (80³ grids, fixed phase for `orca_plot`):
+
+| Job | Writer & basis | AOs | `max \|C^T S C - I\|` | Tested cubes | rel. L2 vs cube | Cosine similarity |
+|---|---|---|---|---|---|---|
+| `orca_nico4` | `orca_2mkl` `def2-TZVP` / `def2-QZVP` (`f`, `g`) | 293 / 540 | `< 1e-8` | MOs 41, 42, 246, 247 / 468, 471 | `<= 2e-4` | `>= 1 - 1e-6` |
+| `orca_h2o_631gd` / `pyscf_h2o_631gd` | `orca_2mkl` & PySCF `6-31G(d)` | 18 | `< 1e-8` | HOMO, LUMO, virtuals | `< 5e-5` | `> 0.9999999` |
+| `orca_h2o_ccpv5z` | `orca_2mkl` `cc-pV5Z` (spherical `h`, `l=5`) | 201 | `< 1e-8` | MOs 4, 5, 99, 194 | `< 1.2e-4` | `> 0.99999999` |
+| `orca_h2o_ccpv6z` | `orca_2mkl` `cc-pV6Z` (spherical `h` & `i`, `l=6`) | 322 | `< 1e-8` | MOs 4, 5, 100, 181 ($h$-max), 200, 289 ($i$-max) | `9.4e-5` (MO 289) | `0.9999999956` (MO 289) |
