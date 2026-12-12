@@ -1,0 +1,12 @@
+%chk=h2o_def2qzvp.chk
+%nprocshared=8
+%mem=8GB
+#P B3LYP/def2QZVP Pop=Full GFInput IOp(6/7=3)
+
+H2O B3LYP/def2-QZVP, r(OH)=0.9572 A, HOH=104.52 deg
+
+0 1
+O   0.00000000   0.00000000   0.00000000
+H   0.75695033   0.00000000   0.58588228
+H  -0.75695033   0.00000000   0.58588228
+

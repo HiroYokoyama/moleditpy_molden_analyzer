@@ -1,0 +1,20 @@
+# Ni(CO)4, Td, gas-phase electron-diffraction geometry
+# r(Ni-C) = 1.838 A, r(C-O) = 1.141 A
+! B3LYP def2-TZVP RIJCOSX def2/J TightSCF
+%pal nprocs 8 end
+%maxcore 4000
+%output
+  Print[P_Basis] 2
+  Print[P_MOs] 1
+end
+* xyz 0 1
+  Ni   0.000000   0.000000   0.000000
+  C    1.061170   1.061170   1.061170
+  C    1.061170  -1.061170  -1.061170
+  C   -1.061170   1.061170  -1.061170
+  C   -1.061170  -1.061170   1.061170
+  O    1.719926   1.719926   1.719926
+  O    1.719926  -1.719926  -1.719926
+  O   -1.719926   1.719926  -1.719926
+  O   -1.719926  -1.719926   1.719926
+*

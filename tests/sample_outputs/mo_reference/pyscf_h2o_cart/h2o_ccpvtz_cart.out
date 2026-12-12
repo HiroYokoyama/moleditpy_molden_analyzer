@@ -1,0 +1,114 @@
+#INFO: **** input file is <path> ****
+"""H2O RHF/cc-pVTZ with Cartesian functions (6D/10F); Molden file and 40^3 cubes."""
+import numpy as np
+import pyscf
+from pyscf import gto, scf
+from pyscf.tools import molden, cubegen
+
+mol = gto.M(
+    atom="""O 0.00000000 0.00000000 0.00000000
+            H 0.75695033 0.00000000 0.58588228
+            H -0.75695033 0.00000000 0.58588228""",
+    basis="cc-pvtz", cart=True, unit="Angstrom",
+    verbose=4, output="h2o_ccpvtz_cart.out",
+)
+mf = scf.RHF(mol)
+mf.conv_tol = 1e-10
+e = mf.kernel()
+molden.from_scf(mf, "h2o_ccpvtz_cart.molden")
+
+nocc = mol.nelectron // 2
+homo, lumo = nocc - 1, nocc
+S = mf.get_ovlp()
+c = mf.mo_coeff
+pop = c * (S @ c)  # Mulliken AO populations per MO
+f_ao = [i for i, lab in enumerate(mol.ao_labels()) if lab.split()[2][1] == "f"]
+f_share = pop[f_ao].sum(axis=0)
+virt = np.arange(lumo, c.shape[1])
+fmo = int(virt[np.argmax(f_share[virt])])
+
+with open("h2o_ccpvtz_cart_summary.txt", "w") as out:
+    out.write(f"PySCF {pyscf.__version__}\n")
+    out.write(f"RHF/cc-pVTZ cart=True  nao={mol.nao}  E={e:.10f} Eh  converged={mf.converged}\n")
+    for name, k in (("HOMO", homo), ("LUMO", lumo), ("f virtual", fmo)):
+        out.write(f"{name}: MO {k + 1} (1-based), {k} (0-based), "
+                  f"E={mf.mo_energy[k]:.6f} Eh, f share={f_share[k]:.3f}\n")
+    top = virt[np.argsort(f_share[virt])[::-1][:5]]
+    out.write("top f-share virtuals (1-based): " +
+              ", ".join(f"{k + 1}:{f_share[k]:.3f}" for k in top) + "\n")
+
+for tag, k in (("homo", homo), ("lumo", lumo), (f"mo{fmo + 1}", fmo)):
+    cubegen.orbital(mol, f"h2o_ccpvtz_cart_{tag}.cube", c[:, k], nx=40, ny=40, nz=40)
+#INFO: ******************** input file end ********************
+
+
+System: uname_result(system='Linux', node='localhost', release='7.0.0-38-generic', version='#38~24.04.4-Ubuntu SMP PREEMPT_DYNAMIC Mon Sep 14 16:37:11 UTC 2', machine='x86_64')  Threads 4
+Python 3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]
+numpy 2.3.3  scipy 1.16.0  h5py 3.14.0
+Date: Sat Dec 12 16:26:28 2026
+PySCF version 2.14.0
+PySCF path  <path>
+
+[CONFIG] conf_file None
+[INPUT] verbose = 4
+[INPUT] num. atoms = 3
+[INPUT] num. electrons = 10
+[INPUT] charge = 0
+[INPUT] spin (= nelec alpha-beta = 2S) = 0
+[INPUT] symmetry False subgroup None
+[INPUT] Mole.unit = Angstrom
+[INPUT] Cartesian GTO integrals (6d 10f)
+[INPUT] Symbol           X                Y                Z      unit          X                Y                Z       unit  Magmom
+[INPUT]  1 O      0.000000000000   0.000000000000   0.000000000000 AA    0.000000000000   0.000000000000   0.000000000000 Bohr   0.0
+[INPUT]  2 H      0.756950330000   0.000000000000   0.585882280000 AA    1.430428813599   0.000000000000   1.107157050436 Bohr   0.0
+[INPUT]  3 H     -0.756950330000   0.000000000000   0.585882280000 AA   -1.430428813599   0.000000000000   1.107157050436 Bohr   0.0
+
+nuclear repulsion = 9.19496481411862
+number of shells = 21
+number of NR pGTOs = 81
+number of NR cGTOs = 65
+basis = cc-pvtz
+ecp = {}
+CPU time:         0.84
+
+
+******** <class 'pyscf.scf.hf.RHF'> ********
+method = RHF
+initial guess = minao
+damping factor = 0
+level_shift factor = 0
+DIIS = <class 'pyscf.scf.diis.CDIIS'>
+diis_start_cycle = 1
+diis_space = 8
+diis_damp = 0
+SCF conv_tol = 1e-10
+SCF conv_tol_grad = None
+SCF max_cycles = 50
+direct_scf = True
+direct_scf_tol = 1e-13
+chkfile to save SCF result = <path>
+max_memory 4000 MB (current use 98 MB)
+Set gradient conv threshold to 1e-05
+Initial guess from minao.
+init E= -75.8794248160586
+  HOMO = -0.478576007208034  LUMO = 0.0733229176616561  gap/eV = 15.01793
+cycle= 1 E= -76.0210886603956  delta_E= -0.142  |g|= 0.444  |ddm|= 0.971
+  HOMO = -0.429424495460164  LUMO = 0.130182008199082  gap/eV = 15.22767
+cycle= 2 E= -76.0478430712912  delta_E= -0.0268  |g|= 0.255  |ddm|= 0.362
+  HOMO = -0.510635455334526  LUMO = 0.128525184186422  gap/eV = 17.39245
+cycle= 3 E= -76.057558432071  delta_E= -0.00972  |g|= 0.0247  |ddm|= 0.108
+  HOMO = -0.504140100338137  LUMO = 0.132188567049866  gap/eV = 17.31539
+cycle= 4 E= -76.0577064139021  delta_E= -0.000148  |g|= 0.00595  |ddm|= 0.0193
+  HOMO = -0.505078266607015  LUMO = 0.13224705808366  gap/eV = 17.34251
+cycle= 5 E= -76.0577214267773  delta_E= -1.5e-05  |g|= 0.0012  |ddm|= 0.00872
+  HOMO = -0.505248536282235  LUMO = 0.132229035565469  gap/eV = 17.34665
+cycle= 6 E= -76.0577222693782  delta_E= -8.43e-07  |g|= 0.000207  |ddm|= 0.00194
+  HOMO = -0.505330821084133  LUMO = 0.132221868420729  gap/eV = 17.34869
+cycle= 7 E= -76.0577222951515  delta_E= -2.58e-08  |g|= 2.89e-05  |ddm|= 0.000313
+  HOMO = -0.505334114491323  LUMO = 0.132221825649513  gap/eV = 17.34878
+cycle= 8 E= -76.0577222955705  delta_E= -4.19e-10  |g|= 2.71e-06  |ddm|= 5.79e-05
+  HOMO = -0.505333620578412  LUMO = 0.132221977750774  gap/eV = 17.34877
+cycle= 9 E= -76.0577222955742  delta_E= -3.71e-12  |g|= 4.69e-07  |ddm|= 7.4e-06
+  HOMO = -0.505333592411205  LUMO = 0.132221963900705  gap/eV = 17.34877
+Extra cycle  E= -76.0577222955743  delta_E= -5.68e-14  |g|= 2.18e-07  |ddm|= 9.83e-07
+converged SCF energy = -76.0577222955743
