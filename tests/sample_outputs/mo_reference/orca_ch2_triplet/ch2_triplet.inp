@@ -1,0 +1,13 @@
+# Triplet CH2, r(CH) = 1.078 A, HCH = 133.9 deg
+! UKS B3LYP def2-TZVP TightSCF
+%pal nprocs 4 end
+%maxcore 2000
+%output
+  Print[P_Basis] 2
+  Print[P_MOs] 1
+end
+* xyz 0 3
+  C   0.00000   0.00000   0.00000
+  H   0.99210   0.00000   0.42210
+  H  -0.99210   0.00000   0.42210
+*
