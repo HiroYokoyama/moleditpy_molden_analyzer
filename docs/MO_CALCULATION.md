@@ -80,6 +80,37 @@ Spherical (`5D`/`7F`) functions for d and above are what the engine
 evaluates here; Cartesian shells are expanded in their own component
 order by the parser's labels.
 
+## Cartesian coefficient conventions
+
+Writers agree on the Cartesian monomials of a d, f or g shell but not on
+how each is normalized, and that choice is folded into the MO coefficients.
+ORCA (`orca_2mkl`), PySCF, Molpro and the Molden program write coefficients
+for unit-normalized Cartesian functions, which is what the engine evaluates.
+Three writers do not, and none of them identifies itself in the file:
+
+| writer | factor on each coefficient |
+|---|---|
+| Turbomole | every component of the shell by sqrt((2l-1)!!): sqrt(3), sqrt(15), sqrt(105) |
+| CFOUR | every component normalized like the all-different one (xy, xyz, xxyz) |
+| Psi4 <= 1.3.2 | every component normalized like x^l |
+
+Read as written, such a file draws a plausible orbital with the wrong d/f/g
+weight against s and p.
+
+`coefficient_conventions.py` decides which convention a file uses. It
+builds the overlap matrix `S` of the functions the engine evaluates
+analytically, from the engine's own expanded Cartesian terms (binomial
+expansion about the product centre, one axis at a time), and computes
+`<psi|psi> = c^T S c` for up to 60 orbitals of the file. The standard
+convention is kept whenever every orbital has `|<psi|psi> - 1| <= 1e-3`;
+otherwise the convention with the smallest deviation is used if it meets
+the same tolerance, and its factors multiply each coefficient vector before
+evaluation (`MODialog._coefficient_factors`, once per file). When no
+convention fits, the coefficients are used as written and the user is
+warned. A basis with no Cartesian d/f/g shell skips the check, since that
+is the only place the writers differ. The engine itself is unchanged, so it
+stays identical to the copies in the sibling analyzers.
+
 ## Refusing what cannot be rendered exactly
 
 Anything beyond G (H shells in `aug-cc-pV5Z`, `def2-QZVPP` on heavy elements)
@@ -143,7 +174,9 @@ where `A = a_x + b_x` and so on, zero if any of `A`, `B`, `C` is odd. The
 
 Only the polynomials are hand-written; every constant is derived. This is
 deliberate — the d table was hand-derived and correct, but the f and g tables
-were hand-derived and wrong in two different ways.
+were hand-derived and wrong in two different ways. The one remaining
+hand-typed constant, sqrt(3)/2 in d(x^2-y^2), is now computed: the 6-digit
+0.866025 left that function at norm 0.9999991.
 
 ## Historical bugs
 
@@ -175,7 +208,7 @@ re-flattens rather than passing the array straight through.
 ## Verifying a change
 
 Anything touching the basis functions should be checked numerically, not
-visually. Three independent checks, all in `tests/test_mo_engine.py`:
+visually. The first three checks are in `tests/test_mo_engine.py`:
 
 **1. Shape against an external reference.** A pure basis function must be
 radial × `Y_lm`. This is convention-independent: a program's normalization
@@ -199,3 +232,19 @@ the errors above:
 
 A distorted component still has the right symmetry and sign pattern, so
 these angles are usually the first thing to move.
+
+`tests/test_port_molden.py` also requires every spherical d, f and g
+component to have angular norm 1 to 1e-12.
+
+**4. Orthonormality of real orbitals.** `tests/test_bugfix_molden_mo.py`
+checks the whole chain from file to engine:
+
+- `overlap_matrix` against brute-force grid quadrature of the engine's own
+  functions (s to g on one centre, s to d on another; 5 decimals), with every
+  Cartesian function unit-normalized;
+- `C^T S C` against the identity, to 1e-5, for every sample file and spin;
+  without the parser's `orca_2mkl` sign fix the QZVP sample deviates by more
+  than 1;
+- orbitals written in each Cartesian convention are recognised and restored
+  to orthonormal to 1e-9, and as written are off by more than 0.05;
+- the coefficients the dialog sends to the worker are the rescaled ones.

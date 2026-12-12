@@ -45,6 +45,7 @@ try:
         UnsupportedBasisError,
         read_generation_settings,
     )
+    from .coefficient_conventions import detect_coefficient_convention
     from .vis import CubeVisualizer
 except ImportError:
     try:
@@ -55,12 +56,14 @@ except ImportError:
             UnsupportedBasisError,
             read_generation_settings,
         )
+        from coefficient_conventions import detect_coefficient_convention
         from vis import CubeVisualizer
     except ImportError:
         CANCELLED = "Cancelled"
         BasisSetEngine = None
         CalcWorker = None
         CubeVisualizer = None
+        detect_coefficient_convention = None
         read_generation_settings = None
 
         class UnsupportedBasisError(ValueError):
@@ -80,6 +83,9 @@ except ImportError:
 
 # Retain threads until QThread.finished, which follows the result signal.
 _RUNNING_WORKERS = set()
+
+#: CODATA 2018 Hartree energy in eV, the value the parser and diagram use.
+HARTREE_TO_EV = 27.211386245988
 
 
 class MODialog(QDialog):
@@ -469,9 +475,9 @@ class MODialog(QDialog):
             e_ev = mo.get("energy_ev", None)
 
             if e_eh is None and e_ev is not None:
-                e_eh = e_ev / 27.2114
+                e_eh = e_ev / HARTREE_TO_EV
             elif e_ev is None and e_eh is not None:
-                e_ev = e_eh * 27.2114
+                e_ev = e_eh * HARTREE_TO_EV
             if e_eh is None:
                 e_eh = 0.0
             if e_ev is None:
@@ -653,6 +659,72 @@ class MODialog(QDialog):
         except Exception as e:  # pylint: disable=broad-exception-caught
             QMessageBox.critical(self, "Error", f"Engine Init Failed: {e}")
             return None
+
+    def _coefficient_factors(self, engine):
+        """Per-function factors putting this file's MO coefficients on the engine's functions.
+
+        Several writers (Turbomole, CFOUR, older Psi4) normalize Cartesian
+        d/f/g functions differently from the engine; their orbitals then
+        render with the wrong d/f/g weight. Decided once per file by which
+        convention makes the orbitals normalized.
+        """
+        data = self.parent_dlg.parser.data
+        cached = getattr(self, "_coef_convention", None)
+        if cached is not None and cached[0] is data and len(cached[1]) == engine.n_basis:
+            return cached[1]
+        name = getattr(self.parent_dlg.parser, "filename", "") or "this file"
+        factors = np.ones(engine.n_basis)
+        convention, dev = "standard", None
+        if detect_coefficient_convention is not None:
+            try:
+                vectors = [
+                    [c["coeff"] for c in mo["coeffs"]]
+                    for mo in data.get("mo_coeffs", {}).values()
+                ]
+                convention, factors, dev = detect_coefficient_convention(
+                    engine, vectors
+                )
+            except (TypeError, ValueError, IndexError, KeyError, MemoryError) as e:
+                logging.warning(
+                    "MO: checking the coefficient normalization of %s failed; "
+                    "using the coefficients as written: %s",
+                    name,
+                    e,
+                )
+                notify(
+                    self,
+                    "Could not check this file's orbital normalization; "
+                    "orbitals are drawn as written.",
+                    8000,
+                )
+            if convention == "unknown":
+                logging.warning(
+                    "MO: orbitals of %s are not normalized over its basis set "
+                    "(max |<psi|psi> - 1| = %.3g); drawing them as written",
+                    name,
+                    dev,
+                )
+                notify(
+                    self,
+                    "Warning: this file's orbitals are not normalized over its "
+                    "basis set; orbital shapes may be distorted.",
+                    10000,
+                )
+            elif convention != "standard":
+                logging.info(
+                    "MO: %s writes Cartesian d/f/g coefficients in the %s "
+                    "convention; rescaled to unit-normalized functions",
+                    name,
+                    convention,
+                )
+                notify(
+                    self,
+                    f"Cartesian d/f/g coefficients read in the {convention} "
+                    "convention.",
+                    8000,
+                )
+        self._coef_convention = (data, factors)
+        return factors
 
     def describe_cached_cube(self, item):
         """One line naming the settings the cached cube was built with.
@@ -929,7 +1001,9 @@ class MODialog(QDialog):
             self.process_generation_queue()
             return
 
-        dense_vec = np.array(raw_coeffs, dtype=float)
+        dense_vec = np.array(raw_coeffs, dtype=float) * self._coefficient_factors(
+            engine
+        )
 
         if np.sum(np.abs(dense_vec)) < 1e-9:
             QMessageBox.warning(
@@ -1397,7 +1471,7 @@ class MODialog(QDialog):
             e_ev = mo.get("energy_ev", None)
             # Ensure e_eh is set (EnergyDiagram usually expects Hartree if unit selection is implemented there, defaults to "Ha")
             if e_eh is None and e_ev is not None:
-                e_eh = e_ev / 27.2114
+                e_eh = e_ev / HARTREE_TO_EV
             if e_eh is None:
                 e_eh = 0.0
 

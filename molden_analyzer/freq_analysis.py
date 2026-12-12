@@ -44,6 +44,11 @@ except ImportError:
     Point3D = None
 
 
+#: SpectrumWidget draws exp(-((x-x0)/w)^2): a Gaussian of standard deviation
+#: sigma has w = sqrt(2)*sigma.
+SIGMA_TO_WIDTH = math.sqrt(2.0)
+
+
 class ResetSlider(QSlider):
     """QSlider that resets to 0 when double-clicked."""
 
@@ -113,7 +118,7 @@ class FreqSpectrumWindow(QWidget):
             y_key="ir",
             x_unit="Frequency (cm-1)",
             y_unit="Intensity (km/mol)",
-            sigma=20.0,
+            sigma=20.0 * SIGMA_TO_WIDTH,
         )
         self.spectrum.show_legend = False
         layout.addWidget(self.spectrum)
@@ -127,7 +132,10 @@ class FreqSpectrumWindow(QWidget):
         self.spin_sigma.setRange(1.0, 100.0)
         self.spin_sigma.setValue(20.0)
         self.spin_sigma.setDecimals(1)
-        self.spin_sigma.valueChanged.connect(self.spectrum.set_sigma)
+        self.spin_sigma.setToolTip(
+            "Gaussian standard deviation of each band (cm⁻¹); FWHM = 2.355 σ"
+        )
+        self.spin_sigma.valueChanged.connect(self.set_sigma)
         ctrl_layout.addWidget(self.spin_sigma)
 
         self.chk_sticks = QCheckBox("Sticks")
@@ -262,6 +270,10 @@ class FreqSpectrumWindow(QWidget):
         self.toggle_auto_x()  # Initialize state
         self.switch_spectrum_type()
 
+    def set_sigma(self, value):
+        """Draw each band as a Gaussian of standard deviation *value* (cm-1)."""
+        self.spectrum.set_sigma(value * SIGMA_TO_WIDTH)
+
     def on_spectrum_clicked(self, item):
         """Forward a clicked spectrum peak to the parent dialog to select the matching mode."""
         if self.freq_dialog:
@@ -284,6 +296,14 @@ class FreqSpectrumWindow(QWidget):
             # Store original index for robust identification
             d["_orig_idx"] = i
             scaled_data.append(d)
+        # The highlight is drawn from the selected dict's own freq, so it must
+        # follow the newly scaled copy or it stays at the old position.
+        selected = self.spectrum.selected_item
+        if selected is not None:
+            idx = selected.get("_orig_idx", -1)
+            self.spectrum.selected_item = (
+                scaled_data[idx] if 0 <= idx < len(scaled_data) else None
+            )
         self.spectrum.set_data(scaled_data)
 
     def toggle_invert(self):

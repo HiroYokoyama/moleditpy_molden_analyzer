@@ -84,8 +84,12 @@ def parse_xyz_content(content: str) -> list[dict]:
                     e,
                 )
         else:
-            # Fallback: Just take the last float (usually energy)
-            floats = re.findall(_XYZ_NUMBER, comment)
+            # Fallback: the last real number; an integer ("step 3", "h2o") is never an energy.
+            floats = [
+                f
+                for f in re.findall(rf"(?<![\w.]){_XYZ_NUMBER}(?![\w.])", comment)
+                if re.search(r"\.\d|\d[eE]", f)
+            ]
             if floats:
                 try:
                     energy = float(floats[-1])

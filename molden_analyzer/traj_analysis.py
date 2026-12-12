@@ -1,6 +1,7 @@
 """Trajectory/scan dialog: energy profile plot, structure playback, MEP loading and export."""
 
 import csv
+import math
 import os
 import matplotlib
 
@@ -45,6 +46,12 @@ except ImportError:
     Point3D = None
 
 
+def _min_energy(steps):
+    """Lowest recorded energy among *steps*, or 0 when none records one."""
+    energies = [s["energy"] for s in steps if s.get("energy") is not None]
+    return min(energies) if energies else 0
+
+
 class MplCanvas(FigureCanvasQTAgg):
     """Matplotlib canvas embedding a single figure/axes for the energy profile plot."""
 
@@ -79,9 +86,14 @@ class TrajectoryResultDialog(QDialog):
         self.base_dir = base_dir
         self.gl_widget = gl_widget
         self.context = context
-        # Filter out steps with zero energy (incomplete cycles in running calculations)
+        # Drop zero-energy steps (incomplete cycles in running calculations).
+        # A frame with no recorded energy is kept when it has a geometry:
+        # [GEOMETRIES] without a matching [GEOCONV] energy is still a real step.
         steps = [
-            s for s in steps if s.get("energy") is not None and abs(s["energy"]) > 1e-9
+            s
+            for s in steps
+            if (s.get("energy") is None and s.get("atoms"))
+            or (s.get("energy") is not None and abs(s["energy"]) > 1e-9)
         ]
         self.steps = steps  # Current steps to display
         self.charge = charge
@@ -119,9 +131,7 @@ class TrajectoryResultDialog(QDialog):
         self._periodic_table = Chem.GetPeriodicTable() if Chem else None
 
         self.current_unit = "kJ/mol"
-        self.global_min_e = (
-            min([s["energy"] for s in self.all_steps]) if self.all_steps else 0
-        )
+        self.global_min_e = _min_energy(self.all_steps)
 
         self.recalc_energies()
         layout = QVBoxLayout(self)
@@ -414,7 +424,7 @@ class TrajectoryResultDialog(QDialog):
         # Absolute and Relative energies in current unit
         # Use context-aware baseline: minimum of currently displayed steps
         # This ensures perfect zero alignment in Scan Points view
-        self.min_e = min(self.energies) if self.energies else 0
+        self.min_e = _min_energy(self.steps)
 
         self.display_energies = []
         self.update_display_values()
@@ -552,10 +562,10 @@ class TrajectoryResultDialog(QDialog):
         elif self.current_unit == "eV":
             factor = 27.211386246
 
-        if self.show_relative:
-            self.display_energies = [(e - self.min_e) * factor for e in self.energies]
-        else:
-            self.display_energies = [e * factor for e in self.energies]
+        base = self.min_e if self.show_relative else 0.0
+        self.display_energies = [
+            float("nan") if e is None else (e - base) * factor for e in self.energies
+        ]
 
     def plot_data(self):
         """Redraw the whole energy-profile plot from the current steps, axis mode and unit."""
@@ -629,6 +639,15 @@ class TrajectoryResultDialog(QDialog):
         self.canvas.axes.set_xlabel(xlabel)
         self.canvas.axes.set_ylabel(ylabel)
         self.canvas.axes.set_title("Energy Profile")
+        if all(e is None for e in self.energies):
+            self.canvas.axes.text(
+                0.5,
+                0.5,
+                "No energies recorded for these geometries",
+                ha="center",
+                va="center",
+                transform=self.canvas.axes.transAxes,
+            )
         self.canvas.axes.grid(True, which="both", ls="-", alpha=0.3)
 
         # Only apply ticklabel_format for non-log scale (it only works with ScalarFormatter)
@@ -723,7 +742,11 @@ class TrajectoryResultDialog(QDialog):
         if cv is not None:
             coord_info = f" | Coord: {cv:.6f}"
 
-        if self.show_relative:
+        if abs_h is None:
+            self.lbl_info.setText(
+                f"Step {idx + 1}/{len(self.steps)}{coord_info} | energy not recorded"
+            )
+        elif self.show_relative:
             self.lbl_info.setText(
                 f"Step {idx + 1}/{len(self.steps)}{coord_info} | {val:.8f} {self.current_unit} (Abs: {abs_h:.10f} Eh)"
             )
@@ -867,7 +890,7 @@ class TrajectoryResultDialog(QDialog):
                 self.steps = self.all_steps
 
             # Recalculate global minimum
-            self.global_min_e = min(s["energy"] for s in steps) if steps else 0
+            self.global_min_e = _min_energy(steps)
 
             self.slider.blockSignals(True)
             self.slider.setMaximum(len(self.steps) - 1)
@@ -1011,7 +1034,9 @@ class TrajectoryResultDialog(QDialog):
 
                 coord_txt = f"Coord: {cv:.6f}\n" if cv is not None else ""
 
-                if self.show_relative:
+                if abs_h is None:
+                    text = f"Step {idx}\n{coord_txt}energy not recorded"
+                elif self.show_relative:
                     text = f"Step {idx}\n{coord_txt}{val:.8f} {self.current_unit}\n(Abs: {abs_h:.10f} Eh)"
                 else:
                     text = f"Step {idx}\n{coord_txt}{val:.8f} {self.current_unit}"
@@ -1169,7 +1194,8 @@ class TrajectoryResultDialog(QDialog):
                     for i, step in enumerate(self.steps):
                         if i >= len(self.display_energies):
                             break
-                        row = [i + 1, self.display_energies[i], mode]
+                        e_val = self.display_energies[i]
+                        row = [i + 1, "" if math.isnan(e_val) else e_val, mode]
                         if has_coord:
                             cv = step.get("scan_coord")
                             if cv is None:

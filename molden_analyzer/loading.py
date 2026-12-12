@@ -15,8 +15,8 @@ from .parser import MoldenParser, ParseCancelled
 #: Tried in order for BOM-less files. UTF-16 is deliberately absent: almost any
 #: even-length byte string decodes as UTF-16, so a cp1252 file used to come back
 #: as CJK garbage instead of reaching the 8-bit codecs. latin-1 never fails, so
-#: it must stay last.
-ENCODINGS = ("utf-8", "cp1252", "latin-1")
+#: it must stay last. utf-8-sig drops a UTF-8 BOM that would hide the first section.
+ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
 
 _UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
 

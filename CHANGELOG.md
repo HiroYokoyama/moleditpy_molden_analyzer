@@ -3,6 +3,21 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 0.3.0 — 2026-12-12
+
+Correctness release.
+
+- **Wrong results, all earlier versions: Cartesian d, f and g orbitals from Turbomole, CFOUR and Psi4 1.3.2 or earlier were drawn with the wrong d/f/g weight.** These writers normalize their Cartesian functions differently from the unit-normalized ones the engine evaluates (Turbomole's d, f and g coefficients came out sqrt(3), sqrt(15) and sqrt(105) too small), and the coefficients were used as written. The convention is now recognised from which one makes the orbitals normalized over the file's basis set, the coefficients are rescaled, and a warning is shown when no known convention fits. Spherical (`[5D]`, `[7F]`, `[9G]`) files and files from ORCA, PySCF and Molpro are unchanged. **Regenerate cube files and figures made from Cartesian d/f/g files of those programs.** ([#8](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/8))
+- **Wrong results, all earlier versions: an atom with an ECP was read as a lighter element** when `[Atoms]` gives its effective charge, as PySCF writes it: gold with a 60-electron ECP (`Au 1 19`) became potassium in the 3D structure, the molecule handed to MoleditPy and the command line's summary and XYZ export. The element now follows the label when the label names a heavier element than the Z column. ([#9](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/9))
+- **Wrong results, all earlier versions: geometry steps without a `[GEOCONV]` energy were dropped.** A file with `[GEOMETRIES]` but no `[GEOCONV]` opened an empty geometry-steps window, and a file with fewer energies than geometries lost its last frames. They are now shown, with "energy not recorded" and a blank energy in the CSV. ([#10](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/10))
+- **Wrong results, all earlier versions: integers in XYZ comment lines were read as energies**, so `Frame 7` read 7.0 Eh and a trajectory written by `xyz --all` and loaded back plotted its step numbers as an energy profile. Only a real number now counts. ([#11](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/11))
+- **Wrong results, all earlier versions: a UTF-8 byte-order mark hid the first section of the file**, such as `[Atoms]` in a file without a `[Molden Format]` line. ([#12](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/12))
+- **IR and Raman bands were drawn sqrt(2) narrower than the Sigma setting** (Sigma 20 gave 33.3 cm-1 FWHM instead of 47.1). Sigma is now the Gaussian standard deviation, so bands are sqrt(2) wider than before at the same setting. **Re-export spectra if band widths matter.** ([#13](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/13))
+- The energy diagram picked the wrong HOMO and LUMO with fractional occupations; it now uses the MO table's 0.1 threshold. ([#14](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/14))
+- The highlighted IR peak stayed at the unscaled frequency after the scaling factor changed. ([#16](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/16))
+- `atomic_numbers` in `parse --json` kept the `[Atoms]` values when `[FR-COORD]` replaced the structure. ([#17](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/17))
+- The MO table converted Hartree to eV with 27.2114 instead of CODATA 27.211386, visible only for deep core levels. ([#15](https://github.com/HiroYokoyama/moleditpy_molden_analyzer/issues/15))
+
 ## 0.2.1 — 2026-12-11
 
 - The analyzer keeps its light look when the operating system is in dark mode. The main window and every analysis dialog opened from it had turned black, with some menu, label and button text drawn white on light backgrounds and unreadable.
