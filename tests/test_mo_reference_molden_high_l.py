@@ -80,7 +80,7 @@ def _parse_and_engine(job):
     return parser, E.BasisSetEngine(shells)
 
 
-class TestMoldenReferenceHI(unittest.TestCase):
+class TestMoldenReferenceHighL(unittest.TestCase):
     """Verify Molden h (l=5) and i (l=6) orbitals against cubes and C^T S C."""
 
     def test_orca_molden_631gd_ccpv5z_ccpv6z(self):
