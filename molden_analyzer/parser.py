@@ -122,6 +122,21 @@ def _element_symbol(label: str, z: int | None) -> str:
     return "X"
 
 
+# Core electrons replaced by the usual ECPs (Stuttgart/Cologne, def2, LANL, CRENB).
+_ECP_CORE_SIZES = frozenset({2, 10, 18, 28, 36, 46, 54, 60, 68, 78, 92})
+
+
+def _ecp_corrected_z(label: str, z: int) -> int:
+    """Atomic number for an [Atoms] row, trusting the element label over an ECP-reduced Z."""
+    # PySCF writes the effective charge: Au with a 60-electron ECP reads 19.
+    # A label such as "CA" for an alpha carbon (Z=6) is not an ECP: 14 is no core size.
+    letters = re.match(r"[A-Za-z]+", label or "")
+    label_z = _SYMBOL_TO_Z.get(letters.group(0).upper()) if letters else None
+    if label_z is not None and 0 < z < label_z and label_z - z in _ECP_CORE_SIZES:
+        return label_z
+    return z
+
+
 def _primitive_overlap(a: float, b: float, l_val: int) -> float:
     """Overlap of two unit-normalized, same-centre primitives of angular momentum l."""
     return (2.0 * math.sqrt(a * b) / (a + b)) ** (l_val + 1.5)
@@ -305,6 +320,7 @@ class MoldenParser:
                 except ValueError:
                     logging.warning("Molden: unreadable [Atoms] row %r", line)
                     continue
+                z = _ecp_corrected_z(parts[0], z)
                 atoms.append(_element_symbol(parts[0], z))
                 zs.append(z)
                 coords.append(xyz)
@@ -638,6 +654,7 @@ class MoldenParser:
         if fr_atoms and len(fr_atoms) != n_atoms:
             # The vibrations belong to [FR-COORD]; show that geometry.
             self.data["atoms"], self.data["coords"] = fr_atoms, fr_coords
+            self.data["atomic_numbers"] = [_SYMBOL_TO_Z.get(a.upper(), 0) for a in fr_atoms]
             n_atoms = len(fr_atoms)
         elif fr_atoms:
             self.data["coords"] = fr_coords

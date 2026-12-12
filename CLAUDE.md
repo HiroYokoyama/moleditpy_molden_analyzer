@@ -45,6 +45,12 @@ SCF, thermal, NBO) was removed, and `parser.py` is a new Molden reader.
   bookkeeping in `mo_analysis.py` — resolving the wrong orbital also produces a
   plausible picture. Keep the explanatory comments in the MO modules; the usual
   minimum-comment rule does not apply there.
+- `coefficient_conventions.py` — the analytic overlap matrix of the engine's
+  basis functions, and detection of the Cartesian d/f/g coefficient conventions
+  of Turbomole, CFOUR and Psi4 <= 1.3.2 by which one makes the orbitals
+  normalized. `mo_analysis.py` rescales the coefficients with it, once per
+  file; `mo_engine.py` itself stays identical to its siblings. See
+  `docs/MO_CALCULATION.md`.
 - `cli.py` / `__main__.py` — the headless command line behind
   `moleditpy -r molden_analyzer parse|xyz FILE`; no QApplication is created.
 - `settings.py` — the shared read-merge-atomic-write for the single

@@ -39,7 +39,11 @@ unrestricted, def2-TZVP and def2-QZVP up to g functions): they agree to the
 precision the cube is printed at. Two writer conventions are handled
 automatically: contraction coefficients given for normalized primitives or with
 the primitive norm folded in (as `orca_2mkl` writes them), and the inverted signs
-`orca_2mkl` uses for the f(±3) and g(±3, ±4) components.
+`orca_2mkl` uses for the f(±3) and g(±3, ±4) components. For Cartesian d, f and g
+shells, the coefficient normalization of Turbomole, CFOUR and Psi4 1.3.2 or earlier
+is recognised by which convention makes the orbitals normalized, and the
+coefficients are rescaled; when none does, the orbitals are drawn as written with a
+warning.
 
 A Molden file records neither the charge nor the multiplicity, and the plugin
 does not estimate them: both are reported as unknown, and no bond orders are

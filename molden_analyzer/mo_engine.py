@@ -254,7 +254,9 @@ class BasisSetEngine:
             ],  # d(3z^2-r^2) -> 3zz - (xx+yy+zz) = 2zz-xx-yy
             [(1.0, (1, 0, 1))],  # d(xz)
             [(1.0, (0, 1, 1))],  # d(yz)
-            [(0.866025, (2, 0, 0)), (-0.866025, (0, 2, 0))],  # d(x^2-y^2) ~ sqrt(3)/2
+            # d(x^2-y^2) = sqrt(3)/2 (xx - yy) over unit-norm Cartesians; the
+            # old 6-digit 0.866025 left this function at norm 0.9999991.
+            [(np.sqrt(3) / 2, (2, 0, 0)), (-np.sqrt(3) / 2, (0, 2, 0))],
             [(1.0, (1, 1, 0))],  # d(xy)
         ]
 
