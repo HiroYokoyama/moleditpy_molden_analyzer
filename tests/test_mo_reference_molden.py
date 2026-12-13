@@ -15,7 +15,7 @@ What is checked, and what was measured (2026-12, numpy 2.5):
 
 (a) C S C^T = 1 for every MO of both files, with S the analytic overlap of
     the engine's own basis functions (coefficient_conventions.overlap_matrix,
-    itself checked against grid quadrature in test_bugfix_molden_mo.py).
+    itself checked against grid quadrature in test_regression_mo.py).
         TZVP  max |C S C^T - 1| = 2.9e-10     tolerance 1e-8
         QZVP  max |C S C^T - 1| = 6.2e-10     tolerance 1e-8
     Before 0.3.1 the parser converted the file's Bohr coordinates with
