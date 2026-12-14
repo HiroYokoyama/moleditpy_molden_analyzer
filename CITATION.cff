@@ -5,7 +5,5 @@ title: "Molden Analyzer for MoleditPy"
 authors:
   - family-names: "Yokoyama"
     given-names: "Hiromichi"
-version: "1.0.3"
-date-released: "2026-12-14"
 license: "LGPL-3.0-or-later"
 repository-code: "https://github.com/HiroYokoyama/moleditpy_molden_analyzer"
