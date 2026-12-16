@@ -3,6 +3,11 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.0.5 — 2026-12-16
+
+- `PLUGIN_SUPPORTED_PYTHON_VERSION` is now `">=3.9"` (was `">=3.9, <3.15"`): the plugin no longer declares an upper Python bound, so the Plugin Installer stops warning on Python 3.15 and later. Metadata only; no code or behaviour changes.
+- CI also runs the test suite on Python 3.15.
+
 ## 1.0.4 — 2026-12-15
 
 - Internal: `mo_engine.py` is now the canonical engine shared byte-identically
