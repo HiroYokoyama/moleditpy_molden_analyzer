@@ -95,7 +95,7 @@ Target is above 80%. CI reports it but does not gate on it.
 
 ### Python version
 
-CI runs 3.9–3.13. Keep the source 3.9-compatible (`from __future__ import
+CI runs 3.9–3.13 and 3.15. Keep the source 3.9-compatible (`from __future__ import
 annotations` where `X | Y` annotations are used); treat CI as authoritative.
 
 ## Writing dialog tests
