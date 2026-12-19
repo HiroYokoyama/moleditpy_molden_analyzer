@@ -65,6 +65,15 @@ SCF, thermal, NBO) was removed, and `parser.py` is a new Molden reader.
   reach the host's status bar; it walks `self.context` / `parent_dlg` /
   `freq_dialog` / `parent()` itself, logs when there is no host, and survives an
   already-deleted Qt window. Do not call `context.show_status_message` directly.
+- `spectrum_widget.py` — the reusable spectrum plot (sticks or Gaussian
+  broadening, zoom sync, CSV/PNG export) behind the IR/Raman windows.
+- `gif_export.py` — GIF encoding for the mode and trajectory animations, kept
+  free of PySide6 so it is tested without Qt stubs.
+- `fixed_theme.py` — keeps the analyzer windows light in an OS dark theme; a
+  palette on the main window alone does not reach widgets that Windows 11's
+  style gives per-class dark palettes.
+- `_qt_callbacks.py` — `connect_queued`, which delivers worker callbacks through
+  an owned QObject slot on the GUI thread.
 
 ## Version bumping
 
