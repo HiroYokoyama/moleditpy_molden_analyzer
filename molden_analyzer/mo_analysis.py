@@ -2,9 +2,11 @@
 
 from ._qt_callbacks import connect_queued
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 import os
 import tempfile
+import threading
 import numpy as np
 from PySide6.QtWidgets import (
     QDialog,
@@ -31,7 +33,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QMenu,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QColor, QBrush
 from .utils import frontier_offsets, get_default_export_path, notify
 from .settings import load_section, save_section
@@ -79,6 +81,7 @@ except ImportError:
         class UnsupportedBasisError(ValueError):
             """Stand-in so the except clause stays valid without the engine."""
 
+
 if _mo_engine is not None:
     # mo_engine.py is byte-identical across the analyzers; the name stamped
     # into cube files is assigned here, at the import site.
@@ -101,6 +104,120 @@ _RUNNING_WORKERS = set()
 
 #: CODATA 2018 Hartree energy in eV, the value the parser and diagram use.
 HARTREE_TO_EV = 27.211386245988
+
+
+class BatchCalcWorker(QThread):
+    """Background thread that runs one CalcWorker per orbital via ThreadPoolExecutor."""
+
+    progress_sig = Signal(int)
+    orbital_finished_sig = Signal(object, bool, str)
+    finished_sig = Signal(bool, str)
+
+    def __init__(self, engine, tasks, n_points, margin, atoms_sym, atoms_coords):
+        super().__init__()
+        self.engine = engine
+        self.tasks = list(tasks)  # (mo_idx, mo_coeffs, output_path)
+        self.n_points = n_points
+        self.margin = margin
+        self.atoms_sym = atoms_sym
+        self.atoms_coords = atoms_coords
+        self._is_cancelled = False
+        self._lock = threading.Lock()
+        self._active_workers = []
+
+    def cancel(self):
+        """Ask all in-flight and queued orbital workers to stop."""
+        with self._lock:
+            self._is_cancelled = True
+            for worker in self._active_workers:
+                worker.cancel()
+
+    def _effective_workers(self):
+        return max(1, min(len(self.tasks), os.cpu_count() or 1))
+
+    def run(self):
+        """Evaluate all queued orbitals in parallel via per-orbital CalcWorkers."""
+        if not self.tasks:
+            self.finished_sig.emit(True, "")
+            return
+        if self._is_cancelled:
+            self.finished_sig.emit(False, CANCELLED)
+            return
+
+        n_tasks = len(self.tasks)
+        per_orbital_pct = [0] * n_tasks
+        last_pct = -1
+
+        def _run_one(idx, mo_idx, mo_coeffs, output_path):
+            nonlocal last_pct
+            worker = CalcWorker(
+                self.engine,
+                mo_idx,
+                self.n_points,
+                self.margin,
+                self.atoms_sym,
+                self.atoms_coords,
+                mo_coeffs,
+                output_path,
+            )
+            with self._lock:
+                if self._is_cancelled:
+                    return (mo_idx, False, CANCELLED)
+                self._active_workers.append(worker)
+
+            outcome = []
+
+            def _on_progress(pct):
+                nonlocal last_pct
+                emit_pct = None
+                with self._lock:
+                    per_orbital_pct[idx] = pct
+                    overall = sum(per_orbital_pct) // n_tasks
+                    if overall > last_pct:
+                        last_pct = overall
+                        emit_pct = overall
+                if emit_pct is not None:
+                    self.progress_sig.emit(emit_pct)
+
+            worker.progress_sig.connect(_on_progress)
+            worker.finished_sig.connect(lambda ok, msg: outcome.append((ok, msg)))
+            try:
+                worker.run()
+            finally:
+                with self._lock:
+                    if worker in self._active_workers:
+                        self._active_workers.remove(worker)
+
+            if outcome:
+                ok, msg = outcome[-1]
+                return (mo_idx, ok, msg)
+            return (mo_idx, False, CANCELLED if self._is_cancelled else "Unknown error")
+
+        errors = []
+        succeeded_paths = {}
+        with ThreadPoolExecutor(max_workers=self._effective_workers()) as pool:
+            future_to_idx = {
+                pool.submit(_run_one, idx, mo_idx, mo_coeffs, out_path): idx
+                for idx, (mo_idx, mo_coeffs, out_path) in enumerate(self.tasks)
+            }
+            for fut in as_completed(future_to_idx):
+                idx = future_to_idx[fut]
+                mo_idx, ok, res = fut.result()
+                if ok:
+                    succeeded_paths[idx] = res
+                elif res != CANCELLED:
+                    errors.append(res)
+                self.orbital_finished_sig.emit(mo_idx, ok, res)
+
+        if self._is_cancelled:
+            self.finished_sig.emit(False, CANCELLED)
+        elif errors:
+            self.finished_sig.emit(False, "\n".join(errors))
+        elif succeeded_paths:
+            last_idx = max(succeeded_paths)
+            self.finished_sig.emit(True, succeeded_paths[last_idx])
+        else:
+            self.finished_sig.emit(False, CANCELLED)
 
 
 class MODialog(QDialog):
@@ -671,7 +788,11 @@ class MODialog(QDialog):
         """
         data = self.parent_dlg.parser.data
         cached = getattr(self, "_coef_convention", None)
-        if cached is not None and cached[0] is data and len(cached[1]) == engine.n_basis:
+        if (
+            cached is not None
+            and cached[0] is data
+            and len(cached[1]) == engine.n_basis
+        ):
             return cached[1]
         name = getattr(self.parent_dlg.parser, "filename", "") or "this file"
         factors = np.ones(engine.n_basis)
@@ -883,13 +1004,20 @@ class MODialog(QDialog):
         self.process_generation_queue()
 
     def process_generation_queue(self):
-        """Generate the cube for the next queued orbital, or finish the batch."""
+        """Generate cubes for queued orbitals (parallel for 2+), or finish the batch."""
         if getattr(self, "_is_closing", False) is True:
             return
         if getattr(self, "_processing_queue", False) is True:
             return
         self._processing_queue = True
         try:
+            queue = getattr(self, "generation_queue", None)
+            batch_fn = getattr(self, "_generate_batch_mos", None)
+            if queue and len(queue) > 1 and batch_fn is not None:
+                keys = list(queue)
+                self.generation_queue = []
+                if batch_fn(keys):
+                    return
             while getattr(self, "generation_queue", None):
                 key = self.generation_queue.pop(0)
                 if self._generate_single_mo(key):
@@ -912,11 +1040,20 @@ class MODialog(QDialog):
                 cb()
             return
 
-    def _generate_single_mo(self, key):
-        # ... (Logic from old visualize_current_mo) ...
-        # Re-fetch data using key
-        # Key might be index (int) or dict key (str)
-        # Find the correct MO in self.mo_list
+    def _highlight_mo_item(self, key):
+        """Highlight the tree row for *key* to indicate a cached/generated cube."""
+        it = QTreeWidgetItemIterator(self.tree)
+        bg = QBrush(QColor(240, 255, 240))
+        while it.value():
+            item = it.value()
+            if item.data(0, Qt.ItemDataRole.UserRole) == key:
+                for c in range(5):
+                    item.setBackground(c, bg)
+                break
+            it += 1
+
+    def _prepare_mo_task(self, key):
+        """Validate *key* and return (display_id, engine, dense_vec, out_path), or None."""
         mo_data = None
         for mo in self.mo_list:
             if mo.get("_access_key", None) == key:
@@ -925,12 +1062,9 @@ class MODialog(QDialog):
 
         if not mo_data:
             logging.warning("MO not found for key: %s", key)
-            self.process_generation_queue()  # Skip invalid key
-            return
+            return None
 
-        # Get Display ID
-        # Need to get the display_id from the original item for consistent caching/display
-        # Find the item in the tree by key
+        # Get Display ID from the tree item for consistent caching/display
         display_id = None
         it = QTreeWidgetItemIterator(self.tree)
         while it.value():
@@ -941,7 +1075,6 @@ class MODialog(QDialog):
             it += 1
 
         if display_id is None:
-            # Fallback if item not found (shouldn't happen if key is from selected item)
             display_id = str(mo_data.get("id", key))
             spin = mo_data.get("spin", "")
             if spin == "alpha":
@@ -952,27 +1085,23 @@ class MODialog(QDialog):
         # Safety checks for parser data
         if not hasattr(self.parent_dlg, "parser") or not self.parent_dlg.parser:
             QMessageBox.warning(self, "Error", "Parser not available")
-            self.process_generation_queue()
-            return
+            return None
         if (
             not hasattr(self.parent_dlg.parser, "data")
             or not self.parent_dlg.parser.data
         ):
             QMessageBox.warning(self, "Error", "No parser data available")
-            self.process_generation_queue()
-            return
+            return None
 
         coeffs_map = self.parent_dlg.parser.data.get("mo_coeffs", {})
-        mo_data_coeffs = coeffs_map.get(key, None)  # This is the actual coeffs data
+        mo_data_coeffs = coeffs_map.get(key, None)
         if not mo_data_coeffs:
             QMessageBox.warning(self, "Error", f"No coefficients for MO {display_id}")
-            self.process_generation_queue()
-            return
+            return None
 
         engine = self.get_engine()
         if not engine:
-            self.process_generation_queue()  # Skip
-            return
+            return None
 
         if engine.n_basis == 0:
             QMessageBox.warning(
@@ -980,8 +1109,7 @@ class MODialog(QDialog):
                 "Error",
                 "Basis Set Engine initialized with 0 basis functions. Check parser.",
             )
-            self.process_generation_queue()
-            return
+            return None
 
         # Prepare Data
         raw_coeffs = [x["coeff"] for x in mo_data_coeffs["coeffs"]]
@@ -1001,8 +1129,7 @@ class MODialog(QDialog):
                 "functions.\n\nVisualization is blocked rather than showing "
                 "an orbital that would be silently incorrect.",
             )
-            self.process_generation_queue()
-            return
+            return None
 
         # Molden order -> the engine's canonical order (Cartesian f slices
         # move), then the writer-convention factors for that order.
@@ -1016,12 +1143,13 @@ class MODialog(QDialog):
                 "Data Error",
                 f"MO coefficients for {display_id} are all zero/empty! Cube will be empty.",
             )
-            self.process_generation_queue()
-            return
+            return None
 
         out_path = self.get_cube_path(display_id)
         if not out_path:
-            out_path = os.path.join(tempfile.gettempdir(), f"molden_mo_{display_id}.cube")
+            out_path = os.path.join(
+                tempfile.gettempdir(), f"molden_mo_{display_id}.cube"
+            )
         else:
             # Lazy directory creation: create it now if it doesn't exist
             out_dir = os.path.dirname(out_path)
@@ -1033,30 +1161,14 @@ class MODialog(QDialog):
                         "MO: could not create cube output directory %s: %s", out_dir, e
                     )
 
-        # A silent batch must not steal what the main view is showing: an
-        # update_vis_only() afterwards would redraw somebody else's orbital.
-        if not getattr(self, "generation_silent", False):
-            self.last_cube_path = out_path
+        return (display_id, engine, dense_vec, out_path)
 
-        if os.path.exists(out_path) and not getattr(self, "generation_force", False):
-            self._display_cube(out_path)
-            # Highlight
-            it = QTreeWidgetItemIterator(self.tree)
-            bg = QBrush(QColor(240, 255, 240))
-            while it.value():
-                item = it.value()
-                if item.data(0, Qt.ItemDataRole.UserRole) == key:
-                    for c in range(5):
-                        item.setBackground(c, bg)
-                    break
-                it += 1
+    def _is_cube_cached(self, out_path):
+        """Whether *out_path* can be reused without recomputing."""
+        return os.path.exists(out_path) and not getattr(self, "generation_force", False)
 
-            # Next!
-            self.process_generation_queue()
-            return
-
-        # Start Worker
-        # Manage Progress Dialog (Shared)
+    def _ensure_progress_dialog(self, label_text):
+        """Show or update the shared modal progress dialog."""
         if getattr(self, "progress_dialog", None) is None:
             self.progress_dialog = QProgressDialog(
                 "Generating Cubes...", "Cancel", 0, 100, self
@@ -1066,10 +1178,42 @@ class MODialog(QDialog):
             self.progress_dialog.canceled.connect(self.cancel_generation)
             self.progress_dialog.show()
 
-        self.progress_dialog.setLabelText(f"Generating {display_id}...")
+        self.progress_dialog.setLabelText(label_text)
         self.progress_dialog.setValue(0)
 
-        self.worker = CalcWorker(
+    def _set_diag_status(self, text):
+        """Update the energy-diagram status label when that dialog is open."""
+        if (
+            getattr(self, "diag_dlg", None) is not None
+            and self.diag_dlg
+            and self.diag_dlg.isVisible()
+        ):
+            self.diag_dlg.status_label.setText(text)
+
+    def _track_worker(self, worker):
+        """Retain *worker* until QThread.finished and wire progress to the dialog."""
+        self.worker = worker
+        _RUNNING_WORKERS.add(worker)
+        connect_queued(
+            worker.finished,
+            lambda: _RUNNING_WORKERS.discard(worker),
+            cleanup=(worker.finished,),
+        )
+        worker.progress_sig.connect(self.progress_dialog.setValue)
+
+    def _report_generation_failure(self, message):
+        """Log and display a cube generation failure."""
+        logging.warning("MO: cube generation failed: %s", message)
+        QMessageBox.warning(
+            self, "Generation Failed", f"Failed to generate cube:\n{message}"
+        )
+        self._set_diag_status("Generation Failed")
+
+    def _start_single_worker(self, key, display_id, engine, dense_vec, out_path):
+        """Start a single-orbital CalcWorker for *key*."""
+        self._ensure_progress_dialog(f"Generating {display_id}...")
+
+        worker = CalcWorker(
             engine,
             key,
             self.spin_pts.value(),
@@ -1079,66 +1223,142 @@ class MODialog(QDialog):
             dense_vec,
             out_path,
         )
-        worker = self.worker
-        _RUNNING_WORKERS.add(worker)
-        connect_queued(
-            worker.finished,
-            lambda: _RUNNING_WORKERS.discard(worker),
-            cleanup=(worker.finished,),
-        )
-
-        self.worker.progress_sig.connect(self.progress_dialog.setValue)
+        self._track_worker(worker)
 
         def on_finished(success, res):
             if getattr(self, "_is_closing", False) is True:
                 return
             if success:
                 self._display_cube(res)
-                # Highlight
-                it = QTreeWidgetItemIterator(self.tree)
-                bg = QBrush(QColor(240, 255, 240))
-                while it.value():
-                    item = it.value()
-                    if item.data(0, Qt.ItemDataRole.UserRole) == key:
-                        for c in range(5):
-                            item.setBackground(c, bg)
-                        break
-                    it += 1
-
-                if (
-                    getattr(self, "diag_dlg", None) is not None
-                    and self.diag_dlg
-                    and self.diag_dlg.isVisible()
-                ):
-                    self.diag_dlg.status_label.setText(
-                        f"Generated: {os.path.basename(res)}"
-                    )
+                self._highlight_mo_item(key)
+                self._set_diag_status(f"Generated: {os.path.basename(res)}")
             elif res == CANCELLED:
                 logging.info("MO: cube generation cancelled by the user")
             else:
-                logging.warning("MO: cube generation failed: %s", res)
-                QMessageBox.warning(
-                    self, "Generation Failed", f"Failed to generate cube:\n{res}"
-                )
-                if (
-                    getattr(self, "diag_dlg", None) is not None
-                    and self.diag_dlg
-                    and self.diag_dlg.isVisible()
-                ):
-                    self.diag_dlg.status_label.setText("Generation Failed")
+                self._report_generation_failure(res)
 
             # Trigger Next
             self.process_generation_queue()
 
         connect_queued(
-            self.worker.finished_sig,
+            worker.finished_sig,
             on_finished,
             self,
             (bool, str),
-            cleanup=(self.worker.finished,),
+            cleanup=(worker.finished,),
         )
-        self.worker.start()
+        worker.start()
         return True
+
+    def _generate_batch_mos(self, keys):
+        """Prepare *keys* and compute uncached orbitals in parallel via BatchCalcWorker."""
+        pending = []
+        last_cached_path = None
+        for key in keys:
+            prepared = self._prepare_mo_task(key)
+            if prepared is None:
+                continue
+            display_id, engine, dense_vec, out_path = prepared
+            if self._is_cube_cached(out_path):
+                self._highlight_mo_item(key)
+                last_cached_path = out_path
+                if not getattr(self, "generation_silent", False):
+                    self.last_cube_path = out_path
+            else:
+                pending.append((key, display_id, engine, dense_vec, out_path))
+
+        if not pending:
+            if last_cached_path:
+                self._display_cube(last_cached_path)
+            return False
+
+        if len(pending) == 1:
+            key, display_id, engine, dense_vec, out_path = pending[0]
+            if not getattr(self, "generation_silent", False):
+                self.last_cube_path = out_path
+            return self._start_single_worker(
+                key, display_id, engine, dense_vec, out_path
+            )
+
+        if not getattr(self, "generation_silent", False):
+            self.last_cube_path = pending[-1][4]
+
+        self._ensure_progress_dialog(f"Generating {len(pending)} orbitals...")
+
+        engine = pending[0][2]
+        tasks = [
+            (key, dense_vec, out_path)
+            for key, _did, _eng, dense_vec, out_path in pending
+        ]
+        worker = BatchCalcWorker(
+            engine,
+            tasks,
+            self.spin_pts.value(),
+            self.spin_margin.value(),
+            self.parent_dlg.parser.data["atoms"],
+            self.parent_dlg.parser.data["coords"],
+        )
+        self._track_worker(worker)
+
+        def on_orbital_finished(mo_key, success, res):
+            if getattr(self, "_is_closing", False) is True:
+                return
+            if success:
+                self._highlight_mo_item(mo_key)
+                self._set_diag_status(f"Generated: {os.path.basename(res)}")
+
+        def on_batch_finished(success, res):
+            if getattr(self, "_is_closing", False) is True:
+                return
+            if success:
+                if res:
+                    self._display_cube(res)
+            elif res == CANCELLED:
+                logging.info("MO: cube generation cancelled by the user")
+            else:
+                self._report_generation_failure(res)
+
+            self.process_generation_queue()
+
+        connect_queued(
+            worker.orbital_finished_sig,
+            on_orbital_finished,
+            self,
+            (object, bool, str),
+            cleanup=(worker.finished,),
+        )
+        connect_queued(
+            worker.finished_sig,
+            on_batch_finished,
+            self,
+            (bool, str),
+            cleanup=(worker.finished,),
+        )
+        worker.start()
+        return True
+
+    def _generate_single_mo(self, key):
+        prepared = self._prepare_mo_task(key)
+        if prepared is None:
+            self.process_generation_queue()  # Skip invalid key
+            return False
+
+        display_id, engine, dense_vec, out_path = prepared
+
+        # A silent batch must not steal what the main view is showing: an
+        # update_vis_only() afterwards would redraw somebody else's orbital.
+        if not getattr(self, "generation_silent", False):
+            self.last_cube_path = out_path
+
+        if self._is_cube_cached(out_path):
+            self._display_cube(out_path)
+            self._highlight_mo_item(key)
+
+            # Next!
+            self.process_generation_queue()
+            return False
+
+        return self._start_single_worker(key, display_id, engine, dense_vec, out_path)
 
     def pick_color(self, which):
         """Open a color picker for the +/- lobe and apply it to the swatch button."""

@@ -125,7 +125,7 @@ class _Signal:
     def __init__(self):
         self._slots = []
 
-    def connect(self, slot):
+    def connect(self, slot, *_args, **_kwargs):
         self._slots.append(slot)
 
     def disconnect(self, slot=None):
@@ -137,6 +137,28 @@ class _Signal:
     def emit(self, *a):
         for slot in list(self._slots):
             slot(*a)
+
+
+class _SignalDescriptor:
+    """Descriptor mimicking PySide6.QtCore.Signal: one _Signal per instance."""
+
+    def __init__(self, *_args, **_kwargs):
+        self._attr = None
+
+    def __set_name__(self, _owner, name):
+        self._attr = f"_sig_{name}"
+
+    def __get__(self, obj, _objtype=None):
+        if obj is None:
+            return self
+        sig = obj.__dict__.get(self._attr)
+        if sig is None:
+            sig = _Signal()
+            obj.__dict__[self._attr] = sig
+        return sig
+
+    def __set__(self, obj, value):
+        obj.__dict__[self._attr] = value
 
 
 class _StatefulBase(metaclass=_PermissiveMeta):
@@ -1014,7 +1036,12 @@ def load_isolated(modname):
         "PySide6.QtWidgets": _fresh_module(
             "PySide6.QtWidgets", _QTW_BASES, _make_widget, extra=_stateful_widgets()
         ),
-        "PySide6.QtCore": _fresh_module("PySide6.QtCore", _QTC_BASES, _make_widget),
+        "PySide6.QtCore": _fresh_module(
+            "PySide6.QtCore",
+            _QTC_BASES,
+            _make_widget,
+            extra={"Signal": _SignalDescriptor},
+        ),
         "PySide6.QtGui": _fresh_module(
             "PySide6.QtGui", [], _make_widget, extra={"QColor": QColorStub}
         ),
