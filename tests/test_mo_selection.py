@@ -713,6 +713,75 @@ class TestBatchCalcWorker(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("eval boom", msg)
 
+    def test_empty_tasks_emits_success_immediately(self):
+        bw = M.BatchCalcWorker(MagicMock(), [], 2, 2.0, ["H"], [[0.0, 0.0, 0.0]])
+        bw.finished_sig = MagicMock()
+        bw.run()
+        bw.finished_sig.emit.assert_called_once_with(True, "")
+
+    def test_mid_flight_cancel_stops_active_workers_and_reports_cancelled(self):
+        import numpy as np
+        import tempfile
+        import threading
+
+        started = threading.Event()
+        engine = MagicMock()
+
+        def _eval(_mo_idx, pts, _coeffs):
+            started.set()
+            return np.zeros(pts.shape[0])
+
+        engine.evaluate_mo_on_grid.side_effect = _eval
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tasks = [(i, [1.0], os.path.join(tmp, f"m{i}.cube")) for i in range(4)]
+            bw = M.BatchCalcWorker(engine, tasks, 2, 2.0, ["H"], [[0.0, 0.0, 0.0]])
+            bw.progress_sig = MagicMock()
+            bw.orbital_finished_sig = MagicMock()
+            bw.finished_sig = MagicMock()
+
+            orig_eval = engine.evaluate_mo_on_grid.side_effect
+
+            def _eval_and_cancel(mo_idx, pts, coeffs):
+                bw.cancel()
+                return orig_eval(mo_idx, pts, coeffs)
+
+            engine.evaluate_mo_on_grid.side_effect = _eval_and_cancel
+            with patch.object(os, "cpu_count", return_value=1):
+                bw.run()
+
+            bw.finished_sig.emit.assert_called_once_with(False, M.CANCELLED)
+
+    def test_silent_child_worker_reports_unknown_error(self):
+        class _SilentWorker:
+            def __init__(self, *_a, **_k):
+                self.progress_sig = MagicMock()
+                self.finished_sig = MagicMock()
+
+            def cancel(self):
+                pass
+
+            def run(self):
+                pass
+
+        with patch.object(M, "CalcWorker", _SilentWorker):
+            bw = M.BatchCalcWorker(
+                MagicMock(),
+                [(0, [1.0], "a.cube")],
+                2,
+                2.0,
+                ["H"],
+                [[0.0, 0.0, 0.0]],
+            )
+            bw.progress_sig = MagicMock()
+            bw.orbital_finished_sig = MagicMock()
+            bw.finished_sig = MagicMock()
+            bw.run()
+
+        ok, msg = bw.finished_sig.emit.call_args[0]
+        self.assertFalse(ok)
+        self.assertIn("Unknown error", msg)
+
 
 class TestBatchDialogDispatch(_RegenCase):
     """Verify MODialog routes 2+ uncached orbitals to BatchCalcWorker and 1 to CalcWorker."""
@@ -766,3 +835,54 @@ class TestBatchDialogDispatch(_RegenCase):
         self.assertEqual(done, [True])
         # Silent batch must not redraw the main 3D view.
         self.assertEqual(self.shown, [])
+
+    def test_batch_orbital_finished_highlights_and_updates_diag_status(self):
+        self.dlg.diag_dlg = MagicMock()
+        self.dlg.diag_dlg.isVisible.return_value = True
+        self._select(0, 1)
+        self.dlg.visualize_selected_mos()
+        bw = self.batch_worker.return_value
+        on_orb = bw.orbital_finished_sig.connect.call_args[0][0]
+        on_orb("0", True, "/tmp/mo_0.cube")
+        self.dlg.diag_dlg.status_label.setText.assert_called_once_with(
+            "Generated: mo_0.cube"
+        )
+        # Ignored once the dialog is closing.
+        self.dlg._is_closing = True
+        self.dlg.diag_dlg.status_label.setText.reset_mock()
+        on_orb("1", True, "/tmp/mo_1.cube")
+        self.dlg.diag_dlg.status_label.setText.assert_not_called()
+
+    def test_batch_finished_handles_display_cancel_failure_and_closing(self):
+        self._select(0, 1)
+        self.dlg.visualize_selected_mos()
+        bw = self.batch_worker.return_value
+        on_done_cb = bw.finished_sig.connect.call_args[0][0]
+
+        # Non-silent success displays the final cube.
+        path = self.dlg.get_cube_path("1")
+        with patch.object(self.dlg, "process_generation_queue"):
+            on_done_cb(True, path)
+        self.assertEqual(self.shown, [path])
+
+        # Cancelled batch does not warn.
+        with (
+            patch.object(M.QMessageBox, "warning") as warn,
+            patch.object(self.dlg, "process_generation_queue"),
+        ):
+            on_done_cb(False, M.CANCELLED)
+        warn.assert_not_called()
+
+        # Real failure reports warning.
+        with (
+            patch.object(M.QMessageBox, "warning") as warn,
+            patch.object(self.dlg, "process_generation_queue"),
+        ):
+            on_done_cb(False, "disk full")
+        self.assertIn("disk full", warn.call_args[0][2])
+
+        # Late completion after closeEvent is ignored.
+        self.dlg._is_closing = True
+        with patch.object(self.dlg, "process_generation_queue") as advance:
+            on_done_cb(True, path)
+        advance.assert_not_called()
