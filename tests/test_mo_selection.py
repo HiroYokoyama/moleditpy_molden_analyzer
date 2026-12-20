@@ -34,6 +34,7 @@ class _MOCase(unittest.TestCase):
         def connect_double(signal, callback, owner=None, signature=(), cleanup=()):
             signal.connect(callback)
             return callback
+
         callbacks = patch.object(M, "connect_queued", connect_double)
         callbacks.start()
         self.addCleanup(callbacks.stop)
@@ -164,24 +165,34 @@ class TestVisualiseGating(_MOCase):
 
 
 class TestGenerationQueue(_MOCase):
-    def test_visualising_queues_the_selected_orbitals(self):
+    def test_visualising_multiple_orbitals_dispatches_a_parallel_batch(self):
+        # Multi-orbital selections are handed together to _generate_batch_mos
+        # (parallel ThreadPoolExecutor) rather than drained one by one.
         self._select(0, 1, 2)
-        with patch.object(self.dlg, "_generate_single_mo"):
+        with patch.object(self.dlg, "_generate_batch_mos", return_value=True) as batch:
             self.dlg.visualize_selected_mos()
-        # the first is popped and handed to the worker straight away
-        self.assertEqual(self.dlg.generation_queue, ["1", "2"])
+        batch.assert_called_once_with(["0", "1", "2"])
+        self.assertEqual(self.dlg.generation_queue, [])
 
-    def test_the_first_orbital_starts_generating_immediately(self):
-        self._select(0, 1)
-        with patch.object(self.dlg, "_generate_single_mo") as gen:
+    def test_visualising_a_single_orbital_uses_single_worker_path(self):
+        self._select(0)
+        with (
+            patch.object(self.dlg, "_generate_single_mo", return_value=True) as gen,
+            patch.object(self.dlg, "_generate_batch_mos") as batch,
+        ):
             self.dlg.visualize_selected_mos()
         gen.assert_called_once_with("0")
+        batch.assert_not_called()
 
     def test_visualising_nothing_queues_nothing(self):
         self.dlg.tree.selectedItems = lambda: []
-        with patch.object(self.dlg, "_generate_single_mo") as gen:
+        with (
+            patch.object(self.dlg, "_generate_single_mo") as gen,
+            patch.object(self.dlg, "_generate_batch_mos") as batch,
+        ):
             self.dlg.visualize_selected_mos()
         gen.assert_not_called()
+        batch.assert_not_called()
         self.assertEqual(self.dlg.generation_queue, [])
 
     def test_the_queue_is_replaced_not_appended(self):
@@ -191,12 +202,14 @@ class TestGenerationQueue(_MOCase):
             self.dlg.visualize_selected_mos()
         self.assertEqual(self.dlg.generation_queue, [])
 
-    def test_the_queue_is_drained_one_at_a_time(self):
+    def test_a_multi_orbital_queue_is_dispatched_as_one_batch(self):
+        # Replaces the old sequential one-at-a-time assertion: 2+ queued keys
+        # now run in parallel via _generate_batch_mos.
         self.dlg.generation_queue = ["0", "1", "2"]
-        with patch.object(self.dlg, "_generate_single_mo") as gen:
+        with patch.object(self.dlg, "_generate_batch_mos", return_value=True) as batch:
             self.dlg.process_generation_queue()
-        gen.assert_called_once_with("0")
-        self.assertEqual(self.dlg.generation_queue, ["1", "2"])
+        batch.assert_called_once_with(["0", "1", "2"])
+        self.assertEqual(self.dlg.generation_queue, [])
 
     def test_draining_an_empty_queue_closes_the_progress_dialog(self):
         progress = MagicMock()
@@ -470,9 +483,10 @@ class TestGenerationBusyGuard(_RegenCase):
     def test_visualise_is_refused_while_a_worker_runs(self):
         self.dlg.worker = _Running()
         self._select(1)
-        with patch.object(M, "notify") as note, patch.object(
-            self.dlg, "_generate_single_mo"
-        ) as gen:
+        with (
+            patch.object(M, "notify") as note,
+            patch.object(self.dlg, "_generate_single_mo") as gen,
+        ):
             self.dlg.visualize_selected_mos()
         gen.assert_not_called()
         self.assertIn("already in progress", note.call_args[0][1])
@@ -523,9 +537,10 @@ class TestCancelGeneration(_RegenCase):
         with patch.object(M, "QProgressDialog"):
             self.dlg._generate_single_mo("1")
         on_finished = self.worker.return_value.finished_sig.connect.call_args[0][0]
-        with patch.object(M.QMessageBox, "warning") as warn, patch.object(
-            self.dlg, "process_generation_queue"
-        ) as nxt:
+        with (
+            patch.object(M.QMessageBox, "warning") as warn,
+            patch.object(self.dlg, "process_generation_queue") as nxt,
+        ):
             on_finished(success, message)
         return warn, nxt
 
@@ -537,3 +552,217 @@ class TestCancelGeneration(_RegenCase):
     def test_a_real_failure_is_still_reported(self):
         warn, _ = self._finish(False, "disk full")
         self.assertIn("disk full", warn.call_args[0][2])
+
+
+# ---------------------------------------------------------------------------
+# Parallel multi-orbital batch generation
+# ---------------------------------------------------------------------------
+
+
+class TestBatchCalcWorker(unittest.TestCase):
+    """Verify BatchCalcWorker parity with CalcWorker, worker-count policy, and concurrency."""
+
+    @staticmethod
+    def _make_engine():
+        import numpy as np
+
+        shells = [
+            {
+                "type": 0,
+                "center": np.array([0.0, 0.0, 0.0]),
+                "exps": np.array([1.2, 0.35]),
+                "coeffs": np.array([0.6, 0.4]),
+            },
+            {
+                "type": 1,
+                "center": np.array([0.0, 0.0, 1.4]),
+                "exps": np.array([0.8]),
+                "coeffs": np.array([1.0]),
+            },
+        ]
+        return M.BasisSetEngine(shells)
+
+    def test_batch_cubes_are_byte_identical_to_single_calc_worker(self):
+        import numpy as np
+        import tempfile
+
+        engine = self._make_engine()
+        atoms = ["H", "O"]
+        coords = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.74]]
+        orbitals = [
+            (0, np.array([0.7, 0.2, -0.3, 0.5])),
+            ("1_alpha", np.array([-0.4, 0.8, 0.1, -0.2])),
+            (2, np.array([0.1, -0.5, 0.9, 0.3])),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            seq_paths = []
+            for mo_idx, coeffs in orbitals:
+                out = os.path.join(tmp, f"seq_{mo_idx}.cube")
+                w = M.CalcWorker(engine, mo_idx, 6, 2.0, atoms, coords, coeffs, out)
+                w.progress_sig = MagicMock()
+                w.finished_sig = MagicMock()
+                w.run()
+                w.finished_sig.emit.assert_called_once_with(True, out)
+                seq_paths.append(out)
+
+            batch_tasks = [
+                (mo_idx, coeffs, os.path.join(tmp, f"par_{mo_idx}.cube"))
+                for mo_idx, coeffs in orbitals
+            ]
+            bw = M.BatchCalcWorker(engine, batch_tasks, 6, 2.0, atoms, coords)
+            bw.progress_sig = MagicMock()
+            bw.orbital_finished_sig = MagicMock()
+            bw.finished_sig = MagicMock()
+            bw.run()
+
+            bw.finished_sig.emit.assert_called_once_with(True, batch_tasks[-1][2])
+            self.assertEqual(bw.orbital_finished_sig.emit.call_count, len(orbitals))
+
+            for seq_p, (_idx, _c, par_p) in zip(seq_paths, batch_tasks):
+                with open(seq_p, "rb") as f1, open(par_p, "rb") as f2:
+                    self.assertEqual(f1.read(), f2.read())
+
+    def test_worker_count_is_min_of_orbitals_and_cpu_count(self):
+        engine = MagicMock()
+        tasks = [(i, [1.0], f"mo_{i}.cube") for i in range(5)]
+        bw = M.BatchCalcWorker(engine, tasks, 4, 2.0, ["H"], [[0.0, 0.0, 0.0]])
+
+        with patch.object(os, "cpu_count", return_value=2):
+            self.assertEqual(bw._effective_workers(), 2)
+        with patch.object(os, "cpu_count", return_value=16):
+            self.assertEqual(bw._effective_workers(), 5)
+        with patch.object(os, "cpu_count", return_value=None):
+            self.assertEqual(bw._effective_workers(), 1)
+
+    def test_orbitals_execute_concurrently_in_thread_pool(self):
+        import numpy as np
+        import tempfile
+        import threading
+
+        barrier = threading.Barrier(2, timeout=5.0)
+        engine = MagicMock()
+
+        def _eval(_mo_idx, pts, _coeffs):
+            barrier.wait()
+            return np.zeros(pts.shape[0])
+
+        engine.evaluate_mo_on_grid.side_effect = _eval
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tasks = [
+                (0, [1.0], os.path.join(tmp, "a.cube")),
+                (1, [1.0], os.path.join(tmp, "b.cube")),
+            ]
+            with patch.object(os, "cpu_count", return_value=4):
+                bw = M.BatchCalcWorker(engine, tasks, 2, 2.0, ["H"], [[0.0, 0.0, 0.0]])
+                bw.progress_sig = MagicMock()
+                bw.orbital_finished_sig = MagicMock()
+                bw.finished_sig = MagicMock()
+                bw.run()
+
+            bw.finished_sig.emit.assert_called_once_with(True, tasks[-1][2])
+
+    def test_grid_guard_rejects_single_point_grid(self):
+        bw = M.BatchCalcWorker(
+            MagicMock(),
+            [(0, [1.0], "a.cube"), (1, [1.0], "b.cube")],
+            1,
+            2.0,
+            ["H"],
+            [[0.0, 0.0, 0.0]],
+        )
+        bw.finished_sig = MagicMock()
+        bw.run()
+        ok, msg = bw.finished_sig.emit.call_args[0]
+        self.assertFalse(ok)
+        self.assertIn("at least 2 points", msg)
+
+    def test_cancelled_batch_reports_cancelled_without_evaluating(self):
+        engine = MagicMock()
+        bw = M.BatchCalcWorker(
+            engine,
+            [(0, [1.0], "a.cube"), (1, [1.0], "b.cube")],
+            2,
+            2.0,
+            ["H"],
+            [[0.0, 0.0, 0.0]],
+        )
+        bw.finished_sig = MagicMock()
+        bw.cancel()
+        bw.run()
+        bw.finished_sig.emit.assert_called_once_with(False, M.CANCELLED)
+        engine.evaluate_mo_on_grid.assert_not_called()
+
+    def test_orbital_exception_is_reported_via_finished_sig(self):
+        engine = MagicMock()
+        engine.evaluate_mo_on_grid.side_effect = RuntimeError("eval boom")
+        bw = M.BatchCalcWorker(
+            engine,
+            [(0, [1.0], "a.cube"), (1, [1.0], "b.cube")],
+            2,
+            2.0,
+            ["H"],
+            [[0.0, 0.0, 0.0]],
+        )
+        bw.progress_sig = MagicMock()
+        bw.orbital_finished_sig = MagicMock()
+        bw.finished_sig = MagicMock()
+        bw.run()
+        ok, msg = bw.finished_sig.emit.call_args[0]
+        self.assertFalse(ok)
+        self.assertIn("eval boom", msg)
+
+
+class TestBatchDialogDispatch(_RegenCase):
+    """Verify MODialog routes 2+ uncached orbitals to BatchCalcWorker and 1 to CalcWorker."""
+
+    def setUp(self):
+        super().setUp()
+        self.host.parser.data["mo_coeffs"] = {
+            "0": {"coeffs": [{"coeff": 0.3}, {"coeff": 0.4}]},
+            "1": {"coeffs": [{"coeff": 0.1}, {"coeff": 0.2}]},
+            "2": {"coeffs": [{"coeff": 0.5}, {"coeff": -0.5}]},
+        }
+        self.batch_cls = patch.object(M, "BatchCalcWorker")
+        self.batch_worker = self.batch_cls.start()
+        self.addCleanup(self.batch_cls.stop)
+
+    def test_multi_uncached_selection_launches_batch_worker(self):
+        self._select(0, 1, 2)
+        self.dlg.visualize_selected_mos()
+        self.batch_worker.assert_called_once()
+        self.worker.assert_not_called()
+        tasks = self.batch_worker.call_args[0][1]
+        self.assertEqual([t[0] for t in tasks], ["0", "1", "2"])
+
+    def test_multi_selection_with_only_one_uncached_falls_back_to_single_worker(self):
+        # Cache orbital "1" so only "0" needs calculation.
+        self._write_cached_cube()
+        self._select(0, 1)
+        self.dlg.visualize_selected_mos()
+        self.worker.assert_called_once()
+        self.batch_worker.assert_not_called()
+
+    def test_multi_selection_all_cached_starts_no_worker_and_displays_last(self):
+        for key in ("0", "1"):
+            path = self.dlg.get_cube_path(key)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("cached\n")
+        self._select(0, 1)
+        self.dlg.visualize_selected_mos()
+        self.worker.assert_not_called()
+        self.batch_worker.assert_not_called()
+        self.assertEqual(self.shown, [self.dlg.get_cube_path("1")])
+
+    def test_batch_finished_displays_last_cube_and_runs_callback(self):
+        done = []
+        self.dlg.generate_cubes(["0", "1"], on_done=lambda: done.append(True))
+        self.batch_worker.assert_called_once()
+        bw = self.batch_worker.return_value
+        on_done_cb = bw.finished_sig.connect.call_args[0][0]
+        on_done_cb(True, self.dlg.get_cube_path("1"))
+        self.assertEqual(done, [True])
+        # Silent batch must not redraw the main 3D view.
+        self.assertEqual(self.shown, [])
