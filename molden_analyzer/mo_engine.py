@@ -42,9 +42,11 @@ vectors and atom positions in the file. The exceptions are
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
 import re
+import threading
 from typing import Any, Optional, Sequence
 
 import numpy as np
@@ -215,13 +217,16 @@ class CubeWriter:
                     f"{z_no:5d} {float(z_no):12.6f} {coords_bohr[i][0]:12.6f} {coords_bohr[i][1]:12.6f} {coords_bohr[i][2]:12.6f}\n"
                 )
 
-            vals = data.flatten()
-            for i, v in enumerate(vals):
-                f.write(f"{v:13.5E}")
-                if (i + 1) % 6 == 0:
-                    f.write("\n")
-            if len(vals) % 6 != 0:
-                f.write("\n")
+            vals = data.ravel()
+            n_vals = len(vals)
+            n6 = (n_vals // 6) * 6
+            lst = vals.tolist()
+            if n6:
+                row_fmt = "%13.5E" * 6 + "\n"
+                it = iter(lst[:n6])
+                f.writelines(map(row_fmt.__mod__, zip(it, it, it, it, it, it)))
+            if n6 < n_vals:
+                f.write("".join(f"{v:13.5E}" for v in lst[n6:]) + "\n")
 
 
 class BasisSetEngine:
@@ -670,18 +675,89 @@ class BasisSetEngine:
     def _add_i_shell_defs(self) -> None:
         """Generate I-shell (L=6) definitions, in canonical m order 0,+1,-1,..."""
         i_polys = [
-            [(16.0, (0, 0, 6)), (-120.0, (2, 0, 4)), (-120.0, (0, 2, 4)), (90.0, (4, 0, 2)), (180.0, (2, 2, 2)), (90.0, (0, 4, 2)), (-5.0, (6, 0, 0)), (-15.0, (4, 2, 0)), (-15.0, (2, 4, 0)), (-5.0, (0, 6, 0))],
-            [(8.0, (1, 0, 5)), (-20.0, (3, 0, 3)), (-20.0, (1, 2, 3)), (5.0, (5, 0, 1)), (10.0, (3, 2, 1)), (5.0, (1, 4, 1))],
-            [(8.0, (0, 1, 5)), (-20.0, (2, 1, 3)), (-20.0, (0, 3, 3)), (5.0, (4, 1, 1)), (10.0, (2, 3, 1)), (5.0, (0, 5, 1))],
-            [(16.0, (2, 0, 4)), (-16.0, (0, 2, 4)), (-16.0, (4, 0, 2)), (16.0, (0, 4, 2)), (1.0, (6, 0, 0)), (1.0, (4, 2, 0)), (-1.0, (2, 4, 0)), (-1.0, (0, 6, 0))],
-            [(16.0, (1, 1, 4)), (-16.0, (3, 1, 2)), (-16.0, (1, 3, 2)), (1.0, (5, 1, 0)), (2.0, (3, 3, 0)), (1.0, (1, 5, 0))],
-            [(8.0, (3, 0, 3)), (-24.0, (1, 2, 3)), (-3.0, (5, 0, 1)), (6.0, (3, 2, 1)), (9.0, (1, 4, 1))],
-            [(24.0, (2, 1, 3)), (-8.0, (0, 3, 3)), (-9.0, (4, 1, 1)), (-6.0, (2, 3, 1)), (3.0, (0, 5, 1))],
-            [(10.0, (4, 0, 2)), (-60.0, (2, 2, 2)), (10.0, (0, 4, 2)), (-1.0, (6, 0, 0)), (5.0, (4, 2, 0)), (5.0, (2, 4, 0)), (-1.0, (0, 6, 0))],
-            [(10.0, (3, 1, 2)), (-10.0, (1, 3, 2)), (-1.0, (5, 1, 0)), (1.0, (1, 5, 0))],
+            [
+                (16.0, (0, 0, 6)),
+                (-120.0, (2, 0, 4)),
+                (-120.0, (0, 2, 4)),
+                (90.0, (4, 0, 2)),
+                (180.0, (2, 2, 2)),
+                (90.0, (0, 4, 2)),
+                (-5.0, (6, 0, 0)),
+                (-15.0, (4, 2, 0)),
+                (-15.0, (2, 4, 0)),
+                (-5.0, (0, 6, 0)),
+            ],
+            [
+                (8.0, (1, 0, 5)),
+                (-20.0, (3, 0, 3)),
+                (-20.0, (1, 2, 3)),
+                (5.0, (5, 0, 1)),
+                (10.0, (3, 2, 1)),
+                (5.0, (1, 4, 1)),
+            ],
+            [
+                (8.0, (0, 1, 5)),
+                (-20.0, (2, 1, 3)),
+                (-20.0, (0, 3, 3)),
+                (5.0, (4, 1, 1)),
+                (10.0, (2, 3, 1)),
+                (5.0, (0, 5, 1)),
+            ],
+            [
+                (16.0, (2, 0, 4)),
+                (-16.0, (0, 2, 4)),
+                (-16.0, (4, 0, 2)),
+                (16.0, (0, 4, 2)),
+                (1.0, (6, 0, 0)),
+                (1.0, (4, 2, 0)),
+                (-1.0, (2, 4, 0)),
+                (-1.0, (0, 6, 0)),
+            ],
+            [
+                (16.0, (1, 1, 4)),
+                (-16.0, (3, 1, 2)),
+                (-16.0, (1, 3, 2)),
+                (1.0, (5, 1, 0)),
+                (2.0, (3, 3, 0)),
+                (1.0, (1, 5, 0)),
+            ],
+            [
+                (8.0, (3, 0, 3)),
+                (-24.0, (1, 2, 3)),
+                (-3.0, (5, 0, 1)),
+                (6.0, (3, 2, 1)),
+                (9.0, (1, 4, 1)),
+            ],
+            [
+                (24.0, (2, 1, 3)),
+                (-8.0, (0, 3, 3)),
+                (-9.0, (4, 1, 1)),
+                (-6.0, (2, 3, 1)),
+                (3.0, (0, 5, 1)),
+            ],
+            [
+                (10.0, (4, 0, 2)),
+                (-60.0, (2, 2, 2)),
+                (10.0, (0, 4, 2)),
+                (-1.0, (6, 0, 0)),
+                (5.0, (4, 2, 0)),
+                (5.0, (2, 4, 0)),
+                (-1.0, (0, 6, 0)),
+            ],
+            [
+                (10.0, (3, 1, 2)),
+                (-10.0, (1, 3, 2)),
+                (-1.0, (5, 1, 0)),
+                (1.0, (1, 5, 0)),
+            ],
             [(1.0, (5, 0, 1)), (-10.0, (3, 2, 1)), (5.0, (1, 4, 1))],
             [(5.0, (4, 1, 1)), (-10.0, (2, 3, 1)), (1.0, (0, 5, 1))],
-            [(1.0, (6, 0, 0)), (-15.0, (4, 2, 0)), (15.0, (2, 4, 0)), (-1.0, (0, 6, 0))],
+            [
+                (1.0, (6, 0, 0)),
+                (-15.0, (4, 2, 0)),
+                (15.0, (2, 4, 0)),
+                (-1.0, (0, 6, 0)),
+            ],
             [(3.0, (5, 1, 0)), (-10.0, (3, 3, 0)), (3.0, (1, 5, 0))],
         ]
         self.basis_definitions[6] = self._build_sph_defs(i_polys)
@@ -792,6 +868,122 @@ class BasisSetEngine:
 
         return phi_mo
 
+    def evaluate_mos_on_grid(
+        self,
+        grid_coords: np.ndarray,
+        mo_coeffs_matrix: Sequence[Sequence[float]] | np.ndarray,
+    ) -> np.ndarray:
+        """Evaluate multiple MOs simultaneously on grid points, sharing AO evaluation.
+
+        grid_coords is (N, 3) in Bohr; mo_coeffs_matrix is (n_basis, K) in
+        canonical component order. Returns an (N, K) float64 array matching
+        evaluate_mo_on_grid() for each column.
+        """
+        c_mat = np.asarray(mo_coeffs_matrix, dtype=np.float64)
+        if c_mat.ndim == 1:
+            c_mat = c_mat[:, np.newaxis]
+        if c_mat.shape[0] < self.n_basis:
+            raise ValueError(
+                f"Not enough coefficients. Needed {self.n_basis}, got {c_mat.shape[0]}"
+            )
+        c_mat = c_mat[: self.n_basis, :]
+        c_mat = np.where(np.abs(c_mat) < 1e-9, 0.0, c_mat)
+
+        n_pts = grid_coords.shape[0]
+        phi_mos = np.zeros((n_pts, c_mat.shape[1]), dtype=np.float64)
+
+        for sh in self.shells:
+            bdata = sh.get("basis_data")
+            if not bdata:
+                continue
+            start = sh["start_idx"]
+            n_funcs = len(bdata)
+            c_shell = c_mat[start : start + n_funcs, :]
+            if not np.any(c_shell):
+                continue
+
+            r_vec = grid_coords - sh["center"]
+            r2 = np.sum(r_vec**2, axis=1)
+            # Primitive exponentials: exps is (P,), r2 is (N,) -> E is (P, N).
+            E = np.exp(-np.outer(sh["exps"], r2))
+
+            ao_shell = np.empty((n_pts, n_funcs), dtype=np.float64)
+            active_indices: list[int] = []
+            for b_i, basis_func_data in enumerate(bdata):
+                if not np.any(c_shell[b_i]):
+                    continue
+                val_accum = np.zeros(n_pts, dtype=np.float64)
+                for comp in basis_func_data:
+                    l, m, n = comp["l"], comp["m"], comp["n"]
+                    contracted_radial = np.dot(comp["coeffs"], E)
+                    if l == 0 and m == 0 and n == 0:
+                        val_accum += contracted_radial
+                    else:
+                        ang_val = np.ones(n_pts, dtype=np.float64)
+                        if l > 0:
+                            ang_val *= r_vec[:, 0] ** l
+                        if m > 0:
+                            ang_val *= r_vec[:, 1] ** m
+                        if n > 0:
+                            ang_val *= r_vec[:, 2] ** n
+                        val_accum += ang_val * contracted_radial
+                ao_shell[:, len(active_indices)] = val_accum
+                active_indices.append(b_i)
+
+            if active_indices:
+                phi_mos += (
+                    ao_shell[:, : len(active_indices)] @ c_shell[active_indices, :]
+                )
+
+        return phi_mos
+
+
+def _build_grid(
+    atoms_coords: Sequence[Sequence[float]],
+    n_points: int,
+    margin: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Build flattened (N, 3) grid coordinates, origin, and axis vectors in Bohr."""
+    BOHR_TO_ANG = 0.529177249
+    ANG_TO_BOHR = 1.0 / BOHR_TO_ANG
+    coords_bohr = np.array(atoms_coords) * ANG_TO_BOHR
+    margin_bohr = margin * ANG_TO_BOHR
+
+    min_c = np.min(coords_bohr, axis=0) - margin_bohr
+    max_c = np.max(coords_bohr, axis=0) + margin_bohr
+    span = max_c - min_c
+
+    nx = ny = nz = n_points
+    dx = span[0] / (nx - 1)
+    dy = span[1] / (ny - 1)
+    dz = span[2] / (nz - 1)
+
+    x = np.linspace(min_c[0], max_c[0], nx)
+    y = np.linspace(min_c[1], max_c[1], ny)
+    z = np.linspace(min_c[2], max_c[2], nz)
+
+    grid_x, grid_y, grid_z = np.meshgrid(x, y, z, indexing="ij")
+    grid_points = np.column_stack([grid_x.ravel(), grid_y.ravel(), grid_z.ravel()])
+    vectors = np.diag([dx, dy, dz])
+    return grid_points, min_c, vectors
+
+
+def _format_mo_display_id(mo_idx: Any) -> str:
+    """Format 0-based orbital key (e.g. 0 or '0_alpha') as 1-based display label."""
+    mo_display_id = str(mo_idx)
+    try:
+        if "_" in str(mo_idx):
+            parts = str(mo_idx).split("_")
+            if parts[0].isdigit():
+                parts[0] = str(int(parts[0]) + 1)
+                mo_display_id = "_".join(parts)
+        else:
+            mo_display_id = str(int(mo_idx) + 1)
+    except (IndexError, TypeError, ValueError):
+        # Fallback to original string
+        logging.debug("MO display id formatting failed; using raw value", exc_info=True)
+    return mo_display_id
+
 
 class CalcWorker(QThread):
     """Background thread that evaluates one MO on a grid and writes its cube file."""
@@ -837,27 +1029,10 @@ class CalcWorker(QThread):
                 )
                 return
 
-            BOHR_TO_ANG = 0.529177249
-            ANG_TO_BOHR = 1.0 / BOHR_TO_ANG
-
-            coords_bohr = np.array(self.atoms_coords) * ANG_TO_BOHR
-            margin_bohr = self.margin * ANG_TO_BOHR
-
-            min_c = np.min(coords_bohr, axis=0) - margin_bohr
-            max_c = np.max(coords_bohr, axis=0) + margin_bohr
-            span = max_c - min_c
-
+            grid_points, min_c, vectors = _build_grid(
+                self.atoms_coords, self.n_points, self.margin
+            )
             nx = ny = nz = self.n_points
-            dx = span[0] / (nx - 1)
-            dy = span[1] / (ny - 1)
-            dz = span[2] / (nz - 1)
-
-            x = np.linspace(min_c[0], max_c[0], nx)
-            y = np.linspace(min_c[1], max_c[1], ny)
-            z = np.linspace(min_c[2], max_c[2], nz)
-
-            X, Y, Z = np.meshgrid(x, y, z, indexing="ij")
-            grid_points = np.column_stack([X.ravel(), Y.ravel(), Z.ravel()])
 
             n_total = grid_points.shape[0]
             chunk_size = 50000
@@ -880,23 +1055,7 @@ class CalcWorker(QThread):
                 self.progress_sig.emit(pct)
 
             vol_data = result_flat.reshape(nx, ny, nz)  # pylint: disable=too-many-function-args
-            vectors = np.diag([dx, dy, dz])
-
-            # Cube comments name orbitals 1-based, including "0_alpha" -> "1_alpha".
-            mo_display_id = str(self.mo_idx)
-            try:
-                if "_" in str(self.mo_idx):
-                    parts = str(self.mo_idx).split("_")
-                    if parts[0].isdigit():
-                        parts[0] = str(int(parts[0]) + 1)
-                        mo_display_id = "_".join(parts)
-                else:
-                    mo_display_id = str(int(self.mo_idx) + 1)
-            except (IndexError, TypeError, ValueError):
-                # Fallback to original string
-                logging.debug(
-                    "MO display id formatting failed; using raw value", exc_info=True
-                )
+            mo_display_id = _format_mo_display_id(self.mo_idx)
 
             CubeWriter.write(
                 self.output_path,
@@ -915,4 +1074,168 @@ class CalcWorker(QThread):
         # worker-thread top level: an escaping exception would kill the thread silently
         except Exception as e:  # pylint: disable=broad-exception-caught
             logging.exception("MO: cube generation failed for MO %s", self.mo_idx)
+            self.finished_sig.emit(False, str(e))
+
+
+class BatchCalcWorker(QThread):
+    """Background thread evaluating multiple MOs with shared AO basis and chunk parallelism."""
+
+    progress_sig = Signal(int)
+    orbital_finished_sig = Signal(object, bool, str)
+    finished_sig = Signal(bool, str)
+
+    #: Cap per-batch volume buffer at ~256 MiB so selecting hundreds of orbitals stays bounded.
+    _MAX_BATCH_BYTES = 256 * 1024 * 1024
+
+    def __init__(
+        self,
+        engine: BasisSetEngine,
+        tasks: Sequence[tuple[Any, Sequence[float] | np.ndarray, str]],
+        n_points: int,
+        margin: float,
+        atoms_sym: Sequence[str | int],
+        atoms_coords: Sequence[Sequence[float]],
+    ) -> None:
+        super().__init__()
+        self.engine = engine
+        self.tasks = list(tasks)  # (mo_idx, mo_coeffs, output_path)
+        self.n_points = n_points
+        self.margin = margin
+        self.atoms_sym = atoms_sym
+        self.atoms_coords = atoms_coords
+        self._is_cancelled = False
+        self._lock = threading.Lock()
+
+    def cancel(self) -> None:
+        """Ask the worker to stop at the next chunk or file write."""
+        self._is_cancelled = True
+
+    def _effective_workers(self, n_chunks: int | None = None) -> int:
+        # Cap at half of logical CPUs (~physical core count) so the desktop stays responsive.
+        max_threads = max(1, (os.cpu_count() or 1) // 2)
+        if n_chunks is None:
+            return max_threads
+        return max(1, min(n_chunks, max_threads))
+
+    @staticmethod
+    def _chunk_slices(n_total: int, n_workers: int) -> list[tuple[int, int]]:
+        if n_total <= 0:
+            return []
+        chunk_size = min(50000, max(4096, (n_total + n_workers - 1) // n_workers))
+        return [
+            (s, min(s + chunk_size, n_total)) for s in range(0, n_total, chunk_size)
+        ]
+
+    def run(self) -> None:
+        """Evaluate all queued orbitals sharing AO evaluation across chunks, then write cubes."""
+        if not self.tasks:
+            self.finished_sig.emit(True, "")
+            return
+        if self._is_cancelled:
+            self.finished_sig.emit(False, CANCELLED)
+            return
+        if self.n_points < 2:
+            self.finished_sig.emit(
+                False, "Grid resolution must be at least 2 points per axis."
+            )
+            return
+
+        try:
+            grid_points, min_c, vectors = _build_grid(
+                self.atoms_coords, self.n_points, self.margin
+            )
+            n_total = grid_points.shape[0]
+            n_tasks = len(self.tasks)
+            n_cpus = self._effective_workers()
+            slices = self._chunk_slices(n_total, n_cpus)
+            n_workers = self._effective_workers(len(slices))
+
+            bytes_per_orbital = max(1, n_total * 8)
+            batch_k = max(1, min(n_tasks, self._MAX_BATCH_BYTES // bytes_per_orbital))
+            n_batches = (n_tasks + batch_k - 1) // batch_k
+            total_work = n_batches * len(slices) + n_tasks
+            completed_work = 0
+            last_pct = -1
+
+            def _advance(step: int = 1) -> None:
+                nonlocal completed_work, last_pct
+                emit_pct = None
+                with self._lock:
+                    completed_work += step
+                    pct = min(100, int((completed_work / total_work) * 100))
+                    if pct > last_pct:
+                        last_pct = pct
+                        emit_pct = pct
+                if emit_pct is not None:
+                    self.progress_sig.emit(emit_pct)
+
+            last_succeeded_path = ""
+            for b_start in range(0, n_tasks, batch_k):
+                if self._is_cancelled:
+                    self.finished_sig.emit(False, CANCELLED)
+                    return
+
+                sub_tasks = self.tasks[b_start : b_start + batch_k]
+                c_mat = np.column_stack(
+                    [np.asarray(coeffs, dtype=np.float64) for _, coeffs, _ in sub_tasks]
+                )
+                results_flat = np.empty((n_total, len(sub_tasks)), dtype=np.float64)
+
+                abort = threading.Event()
+
+                def _eval_slice(
+                    sl: tuple[int, int],
+                    _c_mat: np.ndarray = c_mat,
+                    _out: np.ndarray = results_flat,
+                    _abort: threading.Event = abort,
+                ) -> None:
+                    if self._is_cancelled or _abort.is_set():
+                        return
+                    s, e = sl
+                    try:
+                        _out[s:e, :] = self.engine.evaluate_mos_on_grid(
+                            grid_points[s:e], _c_mat
+                        )
+                    except (ValueError, OSError, RuntimeError, TypeError):
+                        _abort.set()
+                        raise
+                    _advance()
+
+                if n_workers > 1 and len(slices) > 1:
+                    with ThreadPoolExecutor(max_workers=n_workers) as pool:
+                        futures = [pool.submit(_eval_slice, sl) for sl in slices]
+                        for fut in futures:
+                            fut.result()
+                else:
+                    for sl in slices:
+                        _eval_slice(sl)
+
+                if self._is_cancelled:
+                    self.finished_sig.emit(False, CANCELLED)
+                    return
+
+                nx = ny = nz = self.n_points
+                for col, (mo_idx, _coeffs, out_path) in enumerate(sub_tasks):
+                    if self._is_cancelled:
+                        self.finished_sig.emit(False, CANCELLED)
+                        return
+                    vol_data = results_flat[:, col].reshape(nx, ny, nz)
+                    CubeWriter.write(
+                        out_path,
+                        self.atoms_sym,
+                        self.atoms_coords,
+                        min_c,
+                        vectors,
+                        vol_data,
+                        comment=f"MO {_format_mo_display_id(mo_idx)}",
+                        grid_points=self.n_points,
+                        margin=self.margin,
+                    )
+                    last_succeeded_path = out_path
+                    self.orbital_finished_sig.emit(mo_idx, True, out_path)
+                    _advance()
+
+            self.finished_sig.emit(True, last_succeeded_path)
+        except (ValueError, OSError, RuntimeError, TypeError) as e:
+            logging.exception("MO: batch cube generation failed")
             self.finished_sig.emit(False, str(e))

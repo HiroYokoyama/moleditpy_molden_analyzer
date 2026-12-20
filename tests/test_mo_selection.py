@@ -623,19 +623,41 @@ class TestBatchCalcWorker(unittest.TestCase):
                 with open(seq_p, "rb") as f1, open(par_p, "rb") as f2:
                     self.assertEqual(f1.read(), f2.read())
 
-    def test_worker_count_is_min_of_orbitals_and_cpu_count(self):
+    def test_evaluate_mos_on_grid_matches_single_orbital_and_validates_length(self):
+        import numpy as np
+
+        engine = self._make_engine()
+        pts = np.array([[0.1, 0.2, 0.3], [-0.4, 0.5, 0.6], [0.0, 0.0, 1.4]])
+        c_mat = np.array(
+            [
+                [0.7, -0.4, 0.1],
+                [0.2, 0.8, -0.5],
+                [-0.3, 0.1, 0.9],
+                [0.5, -0.2, 0.3],
+            ]
+        )
+        got = engine.evaluate_mos_on_grid(pts, c_mat)
+        self.assertEqual(got.shape, (3, 3))
+        for col in range(3):
+            ref = engine.evaluate_mo_on_grid(col, pts, c_mat[:, col])
+            np.testing.assert_allclose(got[:, col], ref, rtol=1e-13, atol=1e-14)
+        with self.assertRaises(ValueError):
+            engine.evaluate_mos_on_grid(pts, np.ones((2, 2)))
+
+    def test_worker_count_is_min_of_chunks_and_cpu_count(self):
         engine = MagicMock()
         tasks = [(i, [1.0], f"mo_{i}.cube") for i in range(5)]
         bw = M.BatchCalcWorker(engine, tasks, 4, 2.0, ["H"], [[0.0, 0.0, 0.0]])
 
-        with patch.object(os, "cpu_count", return_value=2):
-            self.assertEqual(bw._effective_workers(), 2)
+        with patch.object(os, "cpu_count", return_value=4):
+            self.assertEqual(bw._effective_workers(5), 2)
         with patch.object(os, "cpu_count", return_value=16):
-            self.assertEqual(bw._effective_workers(), 5)
+            self.assertEqual(bw._effective_workers(5), 5)
+            self.assertEqual(bw._effective_workers(20), 8)
         with patch.object(os, "cpu_count", return_value=None):
-            self.assertEqual(bw._effective_workers(), 1)
+            self.assertEqual(bw._effective_workers(5), 1)
 
-    def test_orbitals_execute_concurrently_in_thread_pool(self):
+    def test_chunks_execute_concurrently_in_thread_pool(self):
         import numpy as np
         import tempfile
         import threading
@@ -643,11 +665,11 @@ class TestBatchCalcWorker(unittest.TestCase):
         barrier = threading.Barrier(2, timeout=5.0)
         engine = MagicMock()
 
-        def _eval(_mo_idx, pts, _coeffs):
+        def _eval(pts, c_mat):
             barrier.wait()
-            return np.zeros(pts.shape[0])
+            return np.zeros((pts.shape[0], c_mat.shape[1]))
 
-        engine.evaluate_mo_on_grid.side_effect = _eval
+        engine.evaluate_mos_on_grid.side_effect = _eval
 
         with tempfile.TemporaryDirectory() as tmp:
             tasks = [
@@ -655,7 +677,7 @@ class TestBatchCalcWorker(unittest.TestCase):
                 (1, [1.0], os.path.join(tmp, "b.cube")),
             ]
             with patch.object(os, "cpu_count", return_value=4):
-                bw = M.BatchCalcWorker(engine, tasks, 2, 2.0, ["H"], [[0.0, 0.0, 0.0]])
+                bw = M.BatchCalcWorker(engine, tasks, 21, 2.0, ["H"], [[0.0, 0.0, 0.0]])
                 bw.progress_sig = MagicMock()
                 bw.orbital_finished_sig = MagicMock()
                 bw.finished_sig = MagicMock()
@@ -692,11 +714,11 @@ class TestBatchCalcWorker(unittest.TestCase):
         bw.cancel()
         bw.run()
         bw.finished_sig.emit.assert_called_once_with(False, M.CANCELLED)
-        engine.evaluate_mo_on_grid.assert_not_called()
+        engine.evaluate_mos_on_grid.assert_not_called()
 
     def test_orbital_exception_is_reported_via_finished_sig(self):
         engine = MagicMock()
-        engine.evaluate_mo_on_grid.side_effect = RuntimeError("eval boom")
+        engine.evaluate_mos_on_grid.side_effect = RuntimeError("eval boom")
         bw = M.BatchCalcWorker(
             engine,
             [(0, [1.0], "a.cube"), (1, [1.0], "b.cube")],
@@ -719,19 +741,11 @@ class TestBatchCalcWorker(unittest.TestCase):
         bw.run()
         bw.finished_sig.emit.assert_called_once_with(True, "")
 
-    def test_mid_flight_cancel_stops_active_workers_and_reports_cancelled(self):
+    def test_mid_flight_cancel_stops_and_reports_cancelled(self):
         import numpy as np
         import tempfile
-        import threading
 
-        started = threading.Event()
         engine = MagicMock()
-
-        def _eval(_mo_idx, pts, _coeffs):
-            started.set()
-            return np.zeros(pts.shape[0])
-
-        engine.evaluate_mo_on_grid.side_effect = _eval
 
         with tempfile.TemporaryDirectory() as tmp:
             tasks = [(i, [1.0], os.path.join(tmp, f"m{i}.cube")) for i in range(4)]
@@ -740,47 +754,103 @@ class TestBatchCalcWorker(unittest.TestCase):
             bw.orbital_finished_sig = MagicMock()
             bw.finished_sig = MagicMock()
 
-            orig_eval = engine.evaluate_mo_on_grid.side_effect
-
-            def _eval_and_cancel(mo_idx, pts, coeffs):
+            def _eval_and_cancel(pts, c_mat):
                 bw.cancel()
-                return orig_eval(mo_idx, pts, coeffs)
+                return np.zeros((pts.shape[0], c_mat.shape[1]))
 
-            engine.evaluate_mo_on_grid.side_effect = _eval_and_cancel
+            engine.evaluate_mos_on_grid.side_effect = _eval_and_cancel
             with patch.object(os, "cpu_count", return_value=1):
                 bw.run()
 
             bw.finished_sig.emit.assert_called_once_with(False, M.CANCELLED)
 
-    def test_silent_child_worker_reports_unknown_error(self):
-        class _SilentWorker:
-            def __init__(self, *_a, **_k):
-                self.progress_sig = MagicMock()
-                self.finished_sig = MagicMock()
+    def test_memory_bounded_sub_batching_produces_identical_cubes(self):
+        import numpy as np
+        import tempfile
 
-            def cancel(self):
-                pass
+        engine = self._make_engine()
+        atoms = ["H", "O"]
+        coords = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.74]]
+        orbitals = [
+            (0, np.array([0.7, 0.2, -0.3, 0.5])),
+            (1, np.array([-0.4, 0.8, 0.1, -0.2])),
+            (2, np.array([0.1, -0.5, 0.9, 0.3])),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tasks_full = [
+                (mo_idx, coeffs, os.path.join(tmp, f"full_{mo_idx}.cube"))
+                for mo_idx, coeffs in orbitals
+            ]
+            bw_full = M.BatchCalcWorker(engine, tasks_full, 5, 2.0, atoms, coords)
+            bw_full.progress_sig = MagicMock()
+            bw_full.orbital_finished_sig = MagicMock()
+            bw_full.finished_sig = MagicMock()
+            bw_full.run()
 
-            def run(self):
-                pass
+            tasks_split = [
+                (mo_idx, coeffs, os.path.join(tmp, f"split_{mo_idx}.cube"))
+                for mo_idx, coeffs in orbitals
+            ]
+            bw_split = M.BatchCalcWorker(engine, tasks_split, 5, 2.0, atoms, coords)
+            bw_split._MAX_BATCH_BYTES = 1
+            bw_split.progress_sig = MagicMock()
+            bw_split.orbital_finished_sig = MagicMock()
+            bw_split.finished_sig = MagicMock()
+            bw_split.run()
 
-        with patch.object(M, "CalcWorker", _SilentWorker):
-            bw = M.BatchCalcWorker(
-                MagicMock(),
-                [(0, [1.0], "a.cube")],
-                2,
-                2.0,
-                ["H"],
-                [[0.0, 0.0, 0.0]],
-            )
-            bw.progress_sig = MagicMock()
-            bw.orbital_finished_sig = MagicMock()
-            bw.finished_sig = MagicMock()
-            bw.run()
+            for (_, _, p1), (_, _, p2) in zip(tasks_full, tasks_split):
+                with open(p1, "rb") as f1, open(p2, "rb") as f2:
+                    self.assertEqual(f1.read(), f2.read())
 
-        ok, msg = bw.finished_sig.emit.call_args[0]
-        self.assertFalse(ok)
-        self.assertIn("Unknown error", msg)
+    def test_preset_saves_and_restores_grid_points_and_margin(self):
+        from types import SimpleNamespace
+
+        dlg = SimpleNamespace(
+            presets={
+                "Default": {
+                    "iso": 0.02,
+                    "opacity": 0.5,
+                    "style": "Surface",
+                    "color_p": "#ff0000",
+                    "color_n": "#0000ff",
+                    "smooth_shading": True,
+                    "grid_points": 40,
+                    "margin": 4.0,
+                }
+            },
+            spin_iso=MagicMock(value=MagicMock(return_value=0.05)),
+            spin_opacity=MagicMock(value=MagicMock(return_value=0.8)),
+            combo_style=MagicMock(
+                currentText=MagicMock(return_value="Wireframe"),
+                findText=MagicMock(return_value=1),
+            ),
+            check_smooth=MagicMock(isChecked=MagicMock(return_value=False)),
+            spin_pts=MagicMock(value=MagicMock(return_value=80)),
+            spin_margin=MagicMock(value=MagicMock(return_value=6.5)),
+            combo_presets=MagicMock(),
+            btn_color_p=MagicMock(),
+            btn_color_n=MagicMock(),
+            get_color_hex=lambda w: "#112233" if w == "p" else "#445566",
+            set_btn_color=MagicMock(),
+            update_vis_only=MagicMock(),
+            save_settings=MagicMock(),
+        )
+        with patch.object(M.QInputDialog, "getText", return_value=("HiRes", True)):
+            M.MODialog.save_preset(dlg)
+
+        self.assertEqual(dlg.presets["HiRes"]["grid_points"], 80)
+        self.assertEqual(dlg.presets["HiRes"]["margin"], 6.5)
+
+        M.MODialog.apply_preset(dlg, "HiRes")
+        dlg.spin_pts.setValue.assert_called_with(80)
+        dlg.spin_margin.setValue.assert_called_with(6.5)
+
+        dlg.spin_pts.setValue.reset_mock()
+        dlg.spin_margin.setValue.reset_mock()
+        dlg.presets["Legacy"] = {"iso": 0.03}
+        M.MODialog.apply_preset(dlg, "Legacy")
+        dlg.spin_pts.setValue.assert_not_called()
+        dlg.spin_margin.setValue.assert_not_called()
 
 
 class TestBatchDialogDispatch(_RegenCase):

@@ -2,11 +2,9 @@
 
 from ._qt_callbacks import connect_queued
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 import os
 import tempfile
-import threading
 import numpy as np
 from PySide6.QtWidgets import (
     QDialog,
@@ -33,7 +31,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QMenu,
 )
-from PySide6.QtCore import QThread, Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QBrush
 from .utils import frontier_offsets, get_default_export_path, notify
 from .settings import load_section, save_section
@@ -44,6 +42,7 @@ try:
     from .mo_engine import (
         CANCELLED,
         BasisSetEngine,
+        BatchCalcWorker,
         CalcWorker,
         UnsupportedBasisError,
         read_generation_settings,
@@ -59,6 +58,7 @@ except ImportError:
         from mo_engine import (
             CANCELLED,
             BasisSetEngine,
+            BatchCalcWorker,
             CalcWorker,
             UnsupportedBasisError,
             read_generation_settings,
@@ -72,6 +72,7 @@ except ImportError:
         _mo_engine = None
         CANCELLED = "Cancelled"
         BasisSetEngine = None
+        BatchCalcWorker = None
         CalcWorker = None
         CubeVisualizer = None
         detect_coefficient_convention = None
@@ -104,120 +105,6 @@ _RUNNING_WORKERS = set()
 
 #: CODATA 2018 Hartree energy in eV, the value the parser and diagram use.
 HARTREE_TO_EV = 27.211386245988
-
-
-class BatchCalcWorker(QThread):
-    """Background thread that runs one CalcWorker per orbital via ThreadPoolExecutor."""
-
-    progress_sig = Signal(int)
-    orbital_finished_sig = Signal(object, bool, str)
-    finished_sig = Signal(bool, str)
-
-    def __init__(self, engine, tasks, n_points, margin, atoms_sym, atoms_coords):
-        super().__init__()
-        self.engine = engine
-        self.tasks = list(tasks)  # (mo_idx, mo_coeffs, output_path)
-        self.n_points = n_points
-        self.margin = margin
-        self.atoms_sym = atoms_sym
-        self.atoms_coords = atoms_coords
-        self._is_cancelled = False
-        self._lock = threading.Lock()
-        self._active_workers = []
-
-    def cancel(self):
-        """Ask all in-flight and queued orbital workers to stop."""
-        with self._lock:
-            self._is_cancelled = True
-            for worker in self._active_workers:
-                worker.cancel()
-
-    def _effective_workers(self):
-        return max(1, min(len(self.tasks), os.cpu_count() or 1))
-
-    def run(self):
-        """Evaluate all queued orbitals in parallel via per-orbital CalcWorkers."""
-        if not self.tasks:
-            self.finished_sig.emit(True, "")
-            return
-        if self._is_cancelled:
-            self.finished_sig.emit(False, CANCELLED)
-            return
-
-        n_tasks = len(self.tasks)
-        per_orbital_pct = [0] * n_tasks
-        last_pct = -1
-
-        def _run_one(idx, mo_idx, mo_coeffs, output_path):
-            nonlocal last_pct
-            worker = CalcWorker(
-                self.engine,
-                mo_idx,
-                self.n_points,
-                self.margin,
-                self.atoms_sym,
-                self.atoms_coords,
-                mo_coeffs,
-                output_path,
-            )
-            with self._lock:
-                if self._is_cancelled:
-                    return (mo_idx, False, CANCELLED)
-                self._active_workers.append(worker)
-
-            outcome = []
-
-            def _on_progress(pct):
-                nonlocal last_pct
-                emit_pct = None
-                with self._lock:
-                    per_orbital_pct[idx] = pct
-                    overall = sum(per_orbital_pct) // n_tasks
-                    if overall > last_pct:
-                        last_pct = overall
-                        emit_pct = overall
-                if emit_pct is not None:
-                    self.progress_sig.emit(emit_pct)
-
-            worker.progress_sig.connect(_on_progress)
-            worker.finished_sig.connect(lambda ok, msg: outcome.append((ok, msg)))
-            try:
-                worker.run()
-            finally:
-                with self._lock:
-                    if worker in self._active_workers:
-                        self._active_workers.remove(worker)
-
-            if outcome:
-                ok, msg = outcome[-1]
-                return (mo_idx, ok, msg)
-            return (mo_idx, False, CANCELLED if self._is_cancelled else "Unknown error")
-
-        errors = []
-        succeeded_paths = {}
-        with ThreadPoolExecutor(max_workers=self._effective_workers()) as pool:
-            future_to_idx = {
-                pool.submit(_run_one, idx, mo_idx, mo_coeffs, out_path): idx
-                for idx, (mo_idx, mo_coeffs, out_path) in enumerate(self.tasks)
-            }
-            for fut in as_completed(future_to_idx):
-                idx = future_to_idx[fut]
-                mo_idx, ok, res = fut.result()
-                if ok:
-                    succeeded_paths[idx] = res
-                elif res != CANCELLED:
-                    errors.append(res)
-                self.orbital_finished_sig.emit(mo_idx, ok, res)
-
-        if self._is_cancelled:
-            self.finished_sig.emit(False, CANCELLED)
-        elif errors:
-            self.finished_sig.emit(False, "\n".join(errors))
-        elif succeeded_paths:
-            last_idx = max(succeeded_paths)
-            self.finished_sig.emit(True, succeeded_paths[last_idx])
-        else:
-            self.finished_sig.emit(False, CANCELLED)
 
 
 class MODialog(QDialog):
@@ -360,10 +247,6 @@ class MODialog(QDialog):
         self.spin_iso.valueChanged.connect(self.update_vis_only)
         self.spin_opacity.valueChanged.connect(self.update_vis_only)
 
-        # Load Settings must be called after UI init
-        self.load_settings()
-        self.combo_presets.currentTextChanged.connect(self.apply_preset)
-
         # Calculation Settings
         calc_grp = QGroupBox("Calculation Parameters")
         calc_layout = QFormLayout(calc_grp)
@@ -383,6 +266,10 @@ class MODialog(QDialog):
         calc_layout.addRow("Calc Boundary Margin:", self.spin_margin)
 
         vis_layout.addWidget(calc_grp)
+
+        # Load Settings must be called after UI init (including spin_pts / spin_margin)
+        self.load_settings()
+        self.combo_presets.currentTextChanged.connect(self.apply_preset)
 
         # Warning Layout (Label + Copy Button)
         warn_layout = QHBoxLayout()
@@ -1408,6 +1295,8 @@ class MODialog(QDialog):
                 "color_p": "#ff0000",
                 "color_n": "#0000ff",
                 "smooth_shading": True,
+                "grid_points": 40,
+                "margin": 4.0,
             }
         }
 
@@ -1464,6 +1353,12 @@ class MODialog(QDialog):
             "color_n": self.get_color_hex("n"),
             "smooth_shading": self.check_smooth.isChecked(),
         }
+        spin_pts = getattr(self, "spin_pts", None)
+        if spin_pts is not None:
+            data["grid_points"] = int(spin_pts.value())
+        spin_margin = getattr(self, "spin_margin", None)
+        if spin_margin is not None:
+            data["margin"] = float(spin_margin.value())
 
         self.presets[name] = data
 
@@ -1503,12 +1398,20 @@ class MODialog(QDialog):
 
         # Block signals on all vis controls so intermediate changes do NOT each
         # trigger a separate show_cube() call (which would alter other MOs).
-        for w in (
+        spin_pts = getattr(self, "spin_pts", None)
+        spin_margin = getattr(self, "spin_margin", None)
+        controls = [
             self.spin_iso,
             self.spin_opacity,
             self.combo_style,
             self.check_smooth,
-        ):
+        ]
+        if spin_pts is not None:
+            controls.append(spin_pts)
+        if spin_margin is not None:
+            controls.append(spin_margin)
+
+        for w in controls:
             w.blockSignals(True)
         try:
             self.spin_iso.setValue(data.get("iso", 0.02))
@@ -1525,13 +1428,12 @@ class MODialog(QDialog):
             self.set_btn_color(self.btn_color_n, cn)
 
             self.check_smooth.setChecked(data.get("smooth_shading", True))
+            if spin_pts is not None and data.get("grid_points") is not None:
+                spin_pts.setValue(int(data["grid_points"]))
+            if spin_margin is not None and data.get("margin") is not None:
+                spin_margin.setValue(float(data["margin"]))
         finally:
-            for w in (
-                self.spin_iso,
-                self.spin_opacity,
-                self.combo_style,
-                self.check_smooth,
-            ):
+            for w in controls:
                 w.blockSignals(False)
 
         # One single redraw after all values are set
