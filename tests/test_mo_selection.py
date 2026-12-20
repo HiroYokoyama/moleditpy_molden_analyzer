@@ -649,10 +649,11 @@ class TestBatchCalcWorker(unittest.TestCase):
         tasks = [(i, [1.0], f"mo_{i}.cube") for i in range(5)]
         bw = M.BatchCalcWorker(engine, tasks, 4, 2.0, ["H"], [[0.0, 0.0, 0.0]])
 
-        with patch.object(os, "cpu_count", return_value=2):
+        with patch.object(os, "cpu_count", return_value=4):
             self.assertEqual(bw._effective_workers(5), 2)
         with patch.object(os, "cpu_count", return_value=16):
             self.assertEqual(bw._effective_workers(5), 5)
+            self.assertEqual(bw._effective_workers(20), 8)
         with patch.object(os, "cpu_count", return_value=None):
             self.assertEqual(bw._effective_workers(5), 1)
 
@@ -675,7 +676,7 @@ class TestBatchCalcWorker(unittest.TestCase):
                 (0, [1.0], os.path.join(tmp, "a.cube")),
                 (1, [1.0], os.path.join(tmp, "b.cube")),
             ]
-            with patch.object(os, "cpu_count", return_value=2):
+            with patch.object(os, "cpu_count", return_value=4):
                 bw = M.BatchCalcWorker(engine, tasks, 21, 2.0, ["H"], [[0.0, 0.0, 0.0]])
                 bw.progress_sig = MagicMock()
                 bw.orbital_finished_sig = MagicMock()

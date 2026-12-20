@@ -944,10 +944,10 @@ def _build_grid(
     margin: float,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Build flattened (N, 3) grid coordinates, origin, and axis vectors in Bohr."""
-    bohr_to_ang = 0.529177249
-    ang_to_bohr = 1.0 / bohr_to_ang
-    coords_bohr = np.array(atoms_coords) * ang_to_bohr
-    margin_bohr = margin * ang_to_bohr
+    BOHR_TO_ANG = 0.529177249
+    ANG_TO_BOHR = 1.0 / BOHR_TO_ANG
+    coords_bohr = np.array(atoms_coords) * ANG_TO_BOHR
+    margin_bohr = margin * ANG_TO_BOHR
 
     min_c = np.min(coords_bohr, axis=0) - margin_bohr
     max_c = np.max(coords_bohr, axis=0) + margin_bohr
@@ -1111,10 +1111,11 @@ class BatchCalcWorker(QThread):
         self._is_cancelled = True
 
     def _effective_workers(self, n_chunks: int | None = None) -> int:
-        n_cpus = os.cpu_count() or 1
+        # Cap at half of logical CPUs (~physical core count) so the desktop stays responsive.
+        max_threads = max(1, (os.cpu_count() or 1) // 2)
         if n_chunks is None:
-            return max(1, n_cpus)
-        return max(1, min(n_chunks, n_cpus))
+            return max_threads
+        return max(1, min(n_chunks, max_threads))
 
     @staticmethod
     def _chunk_slices(n_total: int, n_workers: int) -> list[tuple[int, int]]:
