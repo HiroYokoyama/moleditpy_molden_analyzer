@@ -61,6 +61,34 @@ class TestStatusSuffix(unittest.TestCase):
     def test_a_frequency_entry_without_a_value_is_not_imaginary(self):
         self.assertEqual(G.build_status_suffix({"frequencies": [{}]}), ("", 0))
 
+    def test_soft_imaginary_modes_stay_compact_without_noise_prose(self):
+        data = {"frequencies": [{"freq": -14.1}, {"freq": -5.9}]}
+        suffix, count = G.build_status_suffix(data)
+        self.assertEqual(count, 2)
+        self.assertEqual(suffix, " (2 imaginary modes: -14.1, -5.9 cm-1)")
+        self.assertNotIn("numerical", suffix)
+        self.assertEqual(G.build_status_tooltip(data), "-14.1, -5.9 cm-1")
+
+    def test_many_imaginary_modes_truncate_suffix_but_keep_full_tooltip(self):
+        data = {
+            "frequencies": [
+                {"freq": -500.0},
+                {"freq": -120.0},
+                {"freq": -45.2},
+                {"freq": -12.3},
+                {"freq": -3.1},
+            ]
+        }
+        suffix, count = G.build_status_suffix(data)
+        self.assertEqual(count, 5)
+        self.assertEqual(
+            suffix, " (5 imaginary modes: -500.0, -120.0, -45.2, ... cm-1)"
+        )
+        self.assertEqual(
+            G.build_status_tooltip(data), "-500.0, -120.0, -45.2, -12.3, -3.1 cm-1"
+        )
+        self.assertEqual(G.build_status_tooltip({}), "")
+
 
 # ---------------------------------------------------------------------------
 # Dialog fixture
@@ -151,15 +179,12 @@ class TestButtonStates(_GuiCase):
         dlg = self._with(scan_steps=[{"energy": -1.0, "type": "opt_cycle"}])
         self.assertTrue(dlg.btn_forces.isEnabled())
 
-
-
     def test_gradients_enable_forces_even_for_neb(self):
         dlg = self._with(
             scan_steps=[{"energy": -1.0, "type": "neb_image"}],
             gradients=[[0.1, 0.0, 0.0]],
         )
         self.assertTrue(dlg.btn_forces.isEnabled())
-
 
     def test_thermal_data_enables_the_thermochemistry_view(self):
         dlg = self._with(thermal={"gibbs": -76.4})
@@ -184,8 +209,6 @@ class TestButtonStates(_GuiCase):
     def test_scf_traces_enable_the_convergence_view(self):
         dlg = self._with(scf_traces=[{"iterations": []}])
         self.assertTrue(dlg.btn_scf.isEnabled())
-
-
 
     def test_the_file_name_is_shown(self):
         self.dlg.update_file_info_labels()

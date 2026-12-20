@@ -24,7 +24,7 @@ from PySide6.QtGui import QAction, QIcon, QDesktopServices
 from PySide6.QtCore import QSize, Qt, QObject, QEvent, QTimer, QUrl
 from .fixed_theme import FixedTheme
 from .loading import load_molden_parser
-from .parser import classify_imaginary, format_imaginary
+from .parser import classify_imaginary
 from .utils import (
     normalize_atom_symbol,
     determine_bonds_without_dummies,
@@ -187,14 +187,26 @@ class _DirectoryFilePicker(QDialog):
 
 
 def build_status_suffix(data: dict) -> tuple[str, int]:
-    """Suffix for the status label listing every imaginary mode; returns (suffix, count)."""
+    """Compact suffix for the status label listing imaginary modes; returns (suffix, count)."""
     freqs = [f.get("freq", 0.0) for f in data.get("frequencies") or []]
-    imag, soft = classify_imaginary(freqs)
+    imag, _soft = classify_imaginary(freqs)
     if not imag:
         return "", 0
     n = len(imag)
     label = "imaginary mode" if n == 1 else "imaginary modes"
-    return f" ({n} {label}: {format_imaginary(imag, soft)})", n
+    shown = ", ".join(f"{f:.1f}" for f in imag[:3])
+    if n > 3:
+        shown += ", ..."
+    return f" ({n} {label}: {shown} cm-1)", n
+
+
+def build_status_tooltip(data: dict) -> str:
+    """Full list of imaginary frequencies for the status label tooltip, or '' when none."""
+    freqs = [f.get("freq", 0.0) for f in data.get("frequencies") or []]
+    imag, _soft = classify_imaginary(freqs)
+    if not imag:
+        return ""
+    return ", ".join(f"{f:.1f}" for f in imag) + " cm-1"
 
 
 class MoldenAnalyzerDialog(QDialog):
@@ -304,7 +316,9 @@ class MoldenAnalyzerDialog(QDialog):
 
     def init_ui(self):
         """Build the menu bar, 3D viewer, file info panel and action buttons."""
-        self.setStyleSheet(f"MoldenAnalyzerDialog {{ background-color: {THEME_WINDOW}; }}")
+        self.setStyleSheet(
+            f"MoldenAnalyzerDialog {{ background-color: {THEME_WINDOW}; }}"
+        )
         layout = QVBoxLayout(self)
 
         # Menu Bar (added as widget since QDialog doesn't have native menu bar)
@@ -866,6 +880,11 @@ class MoldenAnalyzerDialog(QDialog):
                 else:
                     colour = "#28a745"
             self.lbl_status.setText(text)
+            self.lbl_status.setToolTip(
+                build_status_tooltip(self.parser.data)
+                if self.file_path and self.parser
+                else ""
+            )
             self.lbl_status.setStyleSheet(
                 f"color: {colour}; font-size: 9pt; font-weight: bold; "
                 "background: transparent; border: none; padding: 0;"
@@ -927,7 +946,6 @@ class MoldenAnalyzerDialog(QDialog):
         has_scan = bool(scan_steps and len(scan_steps) > 0)
         self.btn_traj.setEnabled(has_scan)
         self.btn_traj.setToolTip("" if has_scan else "No [GEOMETRIES] section found")
-
 
     def load_structure_3d(self, fit_camera=False):
         """Build an RDKit mol from the parsed geometry and draw it in the host's 3D view."""
