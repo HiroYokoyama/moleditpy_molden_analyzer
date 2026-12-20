@@ -3,6 +3,10 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.1.1 — 2026-12-20
+
+- Shorten the GUI status label's imaginary-mode suffix to frequencies only (up to 3 modes, with the full list in a tooltip) so long status text stays compact.
+
 ## 1.1.0 — 2026-12-20
 
 - Parallelize multi-orbital MO cube generation (multi-selection in the MO dialog and multi-orbital compare batches) via `BatchCalcWorker` using `ThreadPoolExecutor` (`max_workers = min(orbitals, cpu_count)`). Single-orbital generation remains unchanged, `mo_engine.py` is untouched, and generated `.cube` files are byte-identical to sequential generation.
