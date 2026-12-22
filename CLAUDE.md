@@ -168,8 +168,9 @@ Match what `parser.py` actually produces, or tests pass against fiction:
 - `charge` and `mult` are `None` — a Molden file does not record them.
 - Geometry steps (`scan_steps`) carry `energy=None` when the file has no
   `[GEOCONV]` energy for them; energies are never invented.
-- Frequency entries are dicts with `freq`, `ir`, `raman` and `vector`
-  (a per-atom displacement list, empty when the mode cannot be animated).
+- Frequency entries are dicts with `freq` and `vector` (a per-atom
+  displacement list, empty when the mode cannot be animated); `ir` and `raman`
+  are present only when `[INT]` records them.
 
 ## Conventions
 

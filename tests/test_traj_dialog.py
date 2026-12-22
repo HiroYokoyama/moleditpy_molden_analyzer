@@ -497,6 +497,35 @@ class TestExports(_TrajCase):
         closer.assert_called_once()
 
 
+class TestGifExport(_TrajCase):
+    def _export(self, on_events=None):
+        path = os.path.join(self.tmp, "movie.gif")
+        accepted = T.QDialog.DialogCode.Accepted
+        encode = MagicMock()
+        app = MagicMock()
+        if on_events:
+            app.processEvents.side_effect = on_events
+        with patch.object(T.QDialog, "exec", lambda *_a: accepted, create=True), patch.object(
+            T.QFileDialog, "getSaveFileName", return_value=(path, ""), create=True
+        ), patch.object(T, "QApplication", app), patch.object(T, "HAS_PIL", True), patch.object(
+            T, "Image", MagicMock()
+        ), patch.object(T, "encode_frames_to_gif", encode):
+            self.dlg.save_gif()
+        return encode
+
+    def test_every_step_becomes_a_frame(self):
+        self.dlg.slider.setValue(1)
+        encode = self._export()
+        self.assertEqual(len(encode.call_args[0][0]), 3)
+        self.assertEqual(self.dlg.slider.value(), 1)
+
+    def test_closing_during_the_export_stops_it(self):
+        encode = self._export(on_events=lambda: self.dlg.closeEvent(MagicMock()))
+        encode.assert_not_called()
+        self.assertEqual(self.dlg.slider.value(), 0)
+        self.assertFalse(self.dlg._gif_saving)
+
+
 if __name__ == "__main__":
     unittest.main()
 

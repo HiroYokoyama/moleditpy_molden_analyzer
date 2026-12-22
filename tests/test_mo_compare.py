@@ -1448,5 +1448,18 @@ class TestSettingsPersistence(_CompareCase):
         event.accept.assert_called_once()
 
 
+class TestCubesFromAnEarlierRun(_CompareCase):
+    def test_a_cube_older_than_the_molden_file_counts_as_missing(self):
+        path = self._write_cube("1")
+        with open(self.out, "w", encoding="utf-8") as fh:
+            fh.write("rerun\n")
+        os.utime(path, (1000, 1000))
+        os.utime(self.out, (2000, 2000))
+        cmp_dlg = self._blank_compare()
+        self._enable(cmp_dlg, 0, "1")
+        self.assertEqual(self._render(cmp_dlg), [])
+        self.assertEqual(len(cmp_dlg.missing_keys()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

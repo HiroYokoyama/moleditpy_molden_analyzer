@@ -33,7 +33,12 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QBrush
-from .utils import frontier_offsets, get_default_export_path, notify
+from .utils import (
+    cube_is_current,
+    frontier_offsets,
+    get_default_export_path,
+    notify,
+)
 from .settings import load_section, save_section
 import logging
 
@@ -167,6 +172,12 @@ class MODialog(QDialog):
             # User requested prefix: benzene-ene_MO_... (Using filename base)
             return os.path.join(out_dir, f"{filename_base}_MO_{safe_id}.cube")
         return None
+
+    def _has_current_cube(self, path):
+        """Whether *path* is a cube made since the loaded file was last written."""
+        # The cube name comes from the file name, so a rerun job that overwrites
+        # its Molden file would otherwise show the previous run's orbitals.
+        return cube_is_current(path, getattr(self.parent_dlg, "parser", None))
 
     def setup_ui(self):
         """Build the orbital tree, visualization controls and action buttons."""
@@ -489,7 +500,7 @@ class MODialog(QDialog):
             try:
                 # Use label_id as the display_id to match logic in visualize_current_mo
                 path = self.get_cube_path(label_id)
-                if path and os.path.exists(path):
+                if self._has_current_cube(path):
                     bg_color = QColor(240, 255, 240)  # Light Green
             # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
             except Exception as e:  # pylint: disable=broad-exception-caught
@@ -562,7 +573,7 @@ class MODialog(QDialog):
             # Need to clean display_id to match file system (e.g. "17 (a)" -> "17_a")
             # Use self.get_cube_path which handles this
             path = self.get_cube_path(display_id)
-            if path and os.path.exists(path):
+            if self._has_current_cube(path):
                 self.show_cube(path)
         # Qt slot: a slot must never crash the app (CONTRIBUTING.md 4B)
         except Exception as e:  # pylint: disable=broad-exception-caught
@@ -747,6 +758,8 @@ class MODialog(QDialog):
         path = self.get_cube_path(item.text(0))
         if not path or not os.path.exists(path):
             return "Not generated yet"
+        if not self._has_current_cube(path):
+            return "Cached cube is older than the Molden file"
         if read_generation_settings is None:
             return "Cube on disk"
 
@@ -768,7 +781,7 @@ class MODialog(QDialog):
         cached = [
             item
             for item in selected
-            if (path := self.get_cube_path(item.text(0))) and os.path.exists(path)
+            if self._has_current_cube(self.get_cube_path(item.text(0)))
         ]
 
         menu = QMenu(self.tree)
@@ -1052,7 +1065,9 @@ class MODialog(QDialog):
 
     def _is_cube_cached(self, out_path):
         """Whether *out_path* can be reused without recomputing."""
-        return os.path.exists(out_path) and not getattr(self, "generation_force", False)
+        return self._has_current_cube(out_path) and not getattr(
+            self, "generation_force", False
+        )
 
     def _ensure_progress_dialog(self, label_text):
         """Show or update the shared modal progress dialog."""

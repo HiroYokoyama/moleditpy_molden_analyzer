@@ -741,3 +741,21 @@ class TestSharedDirectoryCubeProvenance(TestCubeLookupStaysWithTheLoadedFile):
         host = self._host_for("current.out")
         self._dialog(host).try_load_cube(5, "HOMO")
         host.load_file_by_path.assert_called_once_with(path)
+
+
+class TestCubeLookupFreshnessAndPath(TestCubeLookupStaysWithTheLoadedFile):
+    def test_a_cube_older_than_the_loaded_file_is_not_loaded(self):
+        cube = self._touch("job_MO_5.cube", subdir="job_cubes")
+        os.utime(cube, (1000, 1000))
+        os.utime(self._touch("job.out"), (2000, 2000))
+        host = self._host_for("job.out")
+        with patch.object(E.QMessageBox, "question", return_value="no"):
+            self._dialog(host).try_load_cube(5, "HOMO")
+        host.load_file_by_path.assert_not_called()
+
+    def test_a_folder_name_with_brackets_is_searched(self):
+        self.dir = os.path.join(self.dir, "[Fe] run")
+        path = self._touch("job_MO_5.cube", subdir="job_cubes")
+        host = self._host_for("job.out")
+        self._dialog(host).try_load_cube(5, "HOMO")
+        host.load_file_by_path.assert_called_once_with(path)

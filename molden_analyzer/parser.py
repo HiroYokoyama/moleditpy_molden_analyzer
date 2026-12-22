@@ -7,6 +7,7 @@ Anything else is kept by name in ``data["sections"]`` and otherwise ignored.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import math
 import re
@@ -325,7 +326,8 @@ class MoldenParser:
                     logging.warning("Molden: unreadable [Atoms] row %r", line)
                     continue
                 z = _ecp_corrected_z(parts[0], z)
-                atoms.append(_element_symbol(parts[0], z))
+                # Z = 0 is a ghost atom, whatever its label (Psi4 writes "HE 1 0").
+                atoms.append("X" if z == 0 else _element_symbol(parts[0], z))
                 zs.append(z)
                 coords.append(xyz)
         if not atoms:
@@ -365,6 +367,7 @@ class MoldenParser:
         if not body or not self.data["atoms"]:
             return
         raw_shells = []
+        listed = set()
         i = 0
         atom_idx = None
         n = len(body)
@@ -377,6 +380,7 @@ class MoldenParser:
             if head not in _SHELL_L and head != "sp":
                 try:
                     atom_idx = int(parts[0]) - 1
+                    listed.add(atom_idx)
                 except ValueError:
                     logging.warning("Molden: unexpected [GTO] line %r", body[i - 1])
                 continue
@@ -413,10 +417,10 @@ class MoldenParser:
         # A shell whose primitive count overruns its block eats the next
         # atom-index line as a primitive (it parses as two floats), which
         # shifts that atom's shells onto the previous atom and leaves the
-        # atom itself bare — silently. Refuse instead.
-        covered = {atom for atom, _l, _e, _c in raw_shells}
+        # atom itself bare — silently. Refuse instead. An atom listed without
+        # shells is legitimate: PySCF writes "4 0" for a ghost with no basis.
         missing = [
-            a + 1 for a in range(len(self.data["atoms"])) if a not in covered
+            a + 1 for a in range(len(self.data["atoms"])) if a not in listed
         ]
         if missing:
             raise MoldenFormatError(
@@ -530,6 +534,18 @@ class MoldenParser:
         self.data["orca_sign_fix"] = True
         return signs
 
+    def _basis_sizes(self):
+        """Basis sizes possible with each d/f/g shell type spherical or Cartesian."""
+        shells = self.data["basis_set_shells"]
+        fixed = sum(sh["n_funcs"] for sh in shells if not 2 <= sh["l"] <= 4)
+        per_l = []
+        for l_val in (2, 3, 4):
+            count = sum(sh["l"] == l_val for sh in shells)
+            per_l.append(
+                {count * (2 * l_val + 1), count * (l_val + 1) * (l_val + 2) // 2}
+            )
+        return {fixed + sum(combo) for combo in itertools.product(*per_l)}
+
     def parse_mo_coeffs(self):
         """[MO]: energies, spins, occupations and coefficient vectors."""
         body = self._body("MO")
@@ -545,11 +561,11 @@ class MoldenParser:
                 key, _, val = s.partition("=")
                 key = key.strip().lower()
                 val = val.strip()
-                # A new orbital starts when a header key repeats: keying the
-                # split only on "coefficients seen" merges an orbital that
+                # A new orbital starts after coefficients, or when a header key
+                # repeats: keying the split only on "coefficients seen" merges an orbital that
                 # has no coefficients (writers may omit them) into the next
                 # one, silently dropping its energy and occupation.
-                if cur is None or key in cur["_keys"]:
+                if cur is None or cur["_has_coeffs"] or key in cur["_keys"]:
                     cur = {"sym": "", "energy": 0.0, "spin": "alpha", "occ": 0.0,
                            "coeffs": {}, "_has_coeffs": False, "_keys": set()}  # fmt: skip
                     orbitals.append(cur)
@@ -598,6 +614,16 @@ class MoldenParser:
                 f"{n_basis}; orbitals cannot be drawn."
             )
         n_vec = max(n_basis, max_idx)
+        dense = all(len(o["coeffs"]) in (0, max_idx) for o in orbitals)
+        if dense and max_idx < n_basis and max_idx in self._basis_sizes():
+            # A [5D]/[7F]/[9G] flag is missing (cclib writes none): padding to
+            # n_basis would put coefficients on the wrong functions.
+            self.data["warnings"].append(
+                f"[MO] gives {max_idx} coefficients per orbital but [GTO] "
+                f"defines {n_basis} functions; a [5D]/[7F]/[9G] flag may be "
+                "missing. Orbitals cannot be drawn."
+            )
+            n_vec = max_idx
         labels = self._basis_labels()
         signs = self._component_signs(n_vec)
 
@@ -654,9 +680,12 @@ class MoldenParser:
                 freqs.append(_to_float(s.split()[0]))
             except ValueError:
                 logging.warning("Molden: unreadable [FREQ] value %r", line)
-        if not freqs:
+                # Keep its place: [INT] rows and "vibration N" count it.
+                freqs.append(None)
+        if all(f is None for f in freqs):
             return
-        modes = [{"freq": f, "ir": 0.0, "raman": 0.0, "vector": []} for f in freqs]
+        # "ir" and "raman" are added only when [INT] records them.
+        modes = [{"freq": f, "vector": []} for f in freqs]
 
         n_atoms = len(self.data["atoms"])
         fr_atoms, fr_coords = self._read_fr_coord()
@@ -699,7 +728,7 @@ class MoldenParser:
             except ValueError:
                 logging.warning("Molden: unreadable [FR-NORM-COORD] row %r", line)
         for mode in modes:
-            if mode["vector"] and len(mode["vector"]) != n_atoms:
+            if mode["freq"] is not None and mode["vector"] and len(mode["vector"]) != n_atoms:
                 self.data["warnings"].append(
                     f"Mode at {mode['freq']:.1f} cm-1 has {len(mode['vector'])} "
                     f"displacements for {n_atoms} atoms; it is not animated."
@@ -715,11 +744,18 @@ class MoldenParser:
                 ints.append([_to_float(p) for p in parts])
             except ValueError:
                 logging.warning("Molden: unreadable [INT] row %r", line)
+                ints.append([])
         for mode, row in zip(modes, ints):
-            mode["ir"] = row[0]
+            if row:
+                mode["ir"] = row[0]
             if len(row) > 1:
                 mode["raman"] = row[1]
-        self.data["frequencies"] = modes
+        unread = [str(k + 1) for k, m in enumerate(modes) if m["freq"] is None]
+        if unread:
+            self.data["warnings"].append(
+                f"[FREQ] value of vibration {', '.join(unread)} is unreadable; left out."
+            )
+        self.data["frequencies"] = [m for m in modes if m["freq"] is not None]
 
     def parse_trajectory(self):
         """[GEOMETRIES] XYZ frames, paired with [GEOCONV] energies."""
@@ -792,10 +828,15 @@ class MoldenParser:
                         "body line %d",
                         i,
                     )
+                    # Holds its place so later frames keep their own energy.
+                    frames.append(None)
                     i += 1
 
         steps = []
-        for k, (atoms, coords) in enumerate(frames):
+        for k, frame in enumerate(frames):
+            if frame is None:
+                continue
+            atoms, coords = frame
             step_conv = {
                 name: vals[k] for name, vals in conv.items() if k < len(vals)
             }
