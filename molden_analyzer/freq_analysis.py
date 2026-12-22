@@ -815,8 +815,9 @@ class FrequencyDialog(QDialog):
                     str(i + 1),
                     f"{freq_val:.2f}",
                     f"{raw_freq:.2f}",
-                    f"{f.get('ir', 0.0):.2f}",
-                    f"{f.get('raman', 0.0):.2f}",
+                    # Blank, not 0.00, when the file records no intensity.
+                    f"{f['ir']:.2f}" if "ir" in f else "",
+                    f"{f['raman']:.2f}" if "raman" in f else "",
                 ]
             )
             # Colour imaginary modes red based on the unscaled frequency
@@ -1226,7 +1227,7 @@ class FrequencyDialog(QDialog):
         """Stop the animation timer but leave the structure at its current displaced frame."""
         self.is_playing = False
         self.timer.stop()
-        self.btn_play.setEnabled(True)
+        self.btn_play.setEnabled(not self.chk_manual_displ.isChecked())
         self.btn_pause.setEnabled(False)
         self.btn_stop.setEnabled(True)  # Can still stop to reset
 
@@ -1239,7 +1240,7 @@ class FrequencyDialog(QDialog):
         if self.chk_vector.isChecked():
             self.update_view()  # Restore vectors
 
-        self.btn_play.setEnabled(True)
+        self.btn_play.setEnabled(not self.chk_manual_displ.isChecked())
         self.btn_pause.setEnabled(False)
         self.btn_stop.setEnabled(False)
 
@@ -1465,6 +1466,8 @@ class FrequencyDialog(QDialog):
                 elif hasattr(mw, "view_3d_manager"):
                     mw.view_3d_manager.draw_molecule_3d(mol)
                 QApplication.processEvents()
+                if getattr(self, "_is_closing", False) is True:
+                    return
                 mw.plotter.render()
 
                 img_array = mw.plotter.screenshot(
@@ -1487,7 +1490,7 @@ class FrequencyDialog(QDialog):
             self.btn_gif.setEnabled(HAS_PIL and not self.chk_manual_displ.isChecked())
             self.setCursor(Qt.CursorShape.ArrowCursor)
             self.reset_geometry()
-            if was_playing:
+            if was_playing and getattr(self, "_is_closing", False) is not True:
                 self.start_animation()
 
     # pylint: enable=duplicate-code
@@ -1526,6 +1529,7 @@ class FrequencyDialog(QDialog):
 
     def closeEvent(self, event):
         """Stop animation, remove 3D actors, close the spectrum window and persist settings."""
+        self._is_closing = True
         if self.chk_manual_displ.isChecked():
             self.is_playing = False
             self.timer.stop()

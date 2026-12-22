@@ -246,6 +246,20 @@ def describe_contents(data: dict) -> tuple[str, bool]:
     return ", ".join(parts), bool(mos or modes or steps or atoms)
 
 
+def cube_is_current(path, parser) -> bool:
+    """Whether cube *path* exists and is not older than the file *parser* read."""
+    if not path or not os.path.exists(path):
+        return False
+    source = getattr(parser, "filename", None)
+    if not isinstance(source, str) or not os.path.isfile(source):
+        return True
+    try:
+        return os.path.getmtime(path) >= os.path.getmtime(source)
+    except OSError as exc:
+        logging.warning("Could not compare the dates of %s and %s: %s", path, source, exc)
+        return False
+
+
 #: Occupation above which an orbital counts as occupied (fractional and
 #: natural-orbital occupations included).
 OCC_THRESHOLD = 0.1

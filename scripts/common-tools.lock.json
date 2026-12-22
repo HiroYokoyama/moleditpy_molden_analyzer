@@ -1,7 +1,7 @@
 {
   "repository": "HiroYokoyama/moleditpy-common-tools",
-  "version": "1.0.0",
-  "commit": "5b2faa3b98c138174603ec61dc188ef2c7f18e44",
+  "version": "1.0.1",
+  "commit": "19e5b4581cbfb43d735c917db145517be5b05b65",
   "files": {
     "scripts/release_common.py": {
       "source": "scripts/release_common.py",

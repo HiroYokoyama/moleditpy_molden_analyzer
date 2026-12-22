@@ -3,6 +3,20 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.2.1 — 2026-12-22
+
+- **Wrong results** (up to 1.2.0): after rerunning a calculation under the same file name, the orbital cubes of the earlier run were shown. A cube older than the Molden file is now computed again. Redo orbital pictures made after such a rerun.
+- **Wrong results** (up to 1.2.0): a file with spherical functions but no `[5D]` / `[7F]` / `[9G]` flag (cclib writes none) drew scrambled orbitals. Such orbitals are now refused with a message.
+- **Wrong results** (up to 1.2.0): one orbital without coefficients switched off the correction for Turbomole, CFOUR and old Psi4 files.
+- **Wrong results** (up to 1.2.0): an unreadable `[FREQ]`, `[INT]` or `[GEOMETRIES]` entry shifted every later intensity, displacement or energy by one.
+- PySCF files that left out h shells now show the "shapes may be distorted" message.
+- Ghost atoms: a label with nuclear charge 0 (Psi4) is read as a ghost instead of a real atom, and an atom listed without basis functions (PySCF) no longer stops the file from opening.
+- IR and Raman intensities that the file does not contain are left blank instead of 0.00; `parse --json` leaves out the `ir` / `raman` keys.
+- A symmetry label is no longer given to the orbital before it when that one has none.
+- The energy diagram finds existing cubes in folders with brackets in their name.
+- Closing the frequency or trajectory window while it records a GIF stops the export instead of continuing to draw into the closed window.
+- Frequency window: Play stays disabled in manual displacement mode when another mode is selected.
+
 ## 1.2.0 — 2026-12-20
 
 - Switch multi-orbital MO cube generation (`mo_engine.BatchCalcWorker`) to shared-basis evaluation (`BasisSetEngine.evaluate_mos_on_grid`) with chunk-level parallelism and memory-bounded orbital batching, and optimize `CubeWriter.write` bulk float formatting (100% byte-identical `.cube` output, ~3–3.5× faster than per-orbital threading and lower peak memory).

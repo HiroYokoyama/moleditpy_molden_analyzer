@@ -956,3 +956,31 @@ class TestBatchDialogDispatch(_RegenCase):
         with patch.object(self.dlg, "process_generation_queue") as advance:
             on_done_cb(True, path)
         advance.assert_not_called()
+
+
+class TestCubesFromAnEarlierRun(_RegenCase):
+    """A rerun job overwrites its Molden file; the cubes beside it are then stale."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = self._write_cached_cube()
+        with open(self.out, "w", encoding="utf-8") as fh:
+            fh.write("rerun\n")
+        os.utime(self.path, (1000, 1000))
+        os.utime(self.out, (2000, 2000))
+
+    def test_visualising_recomputes_the_orbital(self):
+        self.dlg._generate_single_mo("1")
+        self.assertEqual(self.shown, [])
+        self.worker.assert_called_once()
+
+    def test_choosing_the_row_does_not_show_the_old_cube(self):
+        self.dlg.on_item_changed(self._row(1), None)
+        self.assertEqual(self.shown, [])
+        self.assertIn("older", self.dlg.describe_cached_cube(self._row(1)))
+
+    def test_a_cube_newer_than_the_file_is_reused(self):
+        os.utime(self.path, (3000, 3000))
+        self.dlg._generate_single_mo("1")
+        self.assertEqual(self.shown, [self.path])
+        self.worker.assert_not_called()

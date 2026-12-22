@@ -10,6 +10,7 @@ plausible picture with misplaced lobes and, for a pure-d orbital, an amplitude
 off by up to sqrt(105) for g.
 """
 
+import gzip
 import math
 import os
 import sys
@@ -198,6 +199,13 @@ class TestCartesianCoefficientConventions(unittest.TestCase):
                 s = C.overlap_matrix(eng)
                 np.testing.assert_allclose(c @ s @ c.T, np.eye(len(c)), atol=1e-9)
 
+    def test_an_orbital_without_coefficients_does_not_hide_the_convention(self):
+        data = self._written_as("Turbomole")
+        vecs = _matrix(data, "restricted")
+        vecs[-1] = 0.0
+        name, _factors, _dev = C.detect_coefficient_convention(_engine(data), vecs)
+        self.assertEqual(name, "Turbomole")
+
     def test_as_written_the_other_conventions_are_not_normalized(self):
         for convention in ["Turbomole", "CFOUR", "Psi4 <= 1.3.2"]:
             with self.subTest(convention=convention):
@@ -293,6 +301,44 @@ class TestDialogDrawsRescaledCoefficients(unittest.TestCase):
             self.dlg._generate_single_mo(f"{idx}_restricted")
             sent = self.worker.call_args[0][6]
             np.testing.assert_allclose(sent, self.rows[idx], atol=1e-10)
+
+
+class TestCoefficientsNotMatchingTheBasis(unittest.TestCase):
+    def test_missing_spherical_flags_do_not_pad_the_orbitals(self):
+        """h2co without its flags, as cclib's Molden writer leaves them out."""
+        with open(os.path.join(SAMPLES, "h2co_tzvp.molden.input"), encoding="utf-8") as fh:
+            text = fh.read()
+        for flag in ("[5D]", "[7F]", "[9G]"):
+            text = text.replace(flag, "")
+        data = _parse(text).data
+        self.assertGreater(data["n_basis"], 74)
+        # The MO window refuses to draw when these two differ.
+        self.assertEqual({len(m["coeffs"]) for m in data["mo_coeffs"].values()}, {74})
+        self.assertTrue(any("flag may be missing" in w for w in data["warnings"]))
+
+    def test_trailing_zeros_left_out_are_still_padded(self):
+        text = (
+            "[Molden Format]\n[Atoms] AU\nHe 1 2 0.0 0.0 0.0\n[GTO]\n1 0\n"
+            "s 1 1.00\n 1.0 1.0\ns 1 1.00\n 0.3 1.0\nd 1 1.00\n 0.8 1.0\n\n"
+            "[MO]\n Ene= -0.9\n Spin= Alpha\n Occup= 2.0\n 1 0.7\n 2 0.4\n"
+        )
+        data = _parse(text).data
+        self.assertEqual(len(data["mo_coeffs"]["0_restricted"]["coeffs"]), data["n_basis"])
+
+    def test_orbitals_that_lost_their_h_shells_are_reported(self):
+        """PySCF leaves h shells out of the file but writes all 201 orbitals."""
+        path = os.path.join(
+            SAMPLES, "mo_reference", "pyscf_h2o_ccpv5z", "pyscf_h2o_ccpv5z.molden.gz"
+        )
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            data = _parse(fh.read()).data
+        eng = _engine(data)
+        vecs = _matrix(data, "restricted")
+        self.assertEqual(vecs.shape, (201, 190))
+        name, factors, dev = C.detect_coefficient_convention(eng, vecs)
+        self.assertEqual(name, "unknown")
+        self.assertGreater(dev, 0.3)
+        self.assertTrue(np.all(factors == 1.0))
 
 
 if __name__ == "__main__":

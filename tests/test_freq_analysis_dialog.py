@@ -18,6 +18,7 @@ import sys
 import json
 import math
 import tempfile
+import types
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -787,6 +788,57 @@ class TestOpenSpectrum(_FreqCase):
         self.dlg.open_spectrum()
         self.assertAlmostEqual(self.dlg.spectrum_win.scaling_a, 0.9)
         self.assertAlmostEqual(self.dlg.spectrum_win.scaling_b, 1.0)
+
+
+class TestGifExport(_FreqCase):
+    def _export(self, on_events):
+        accepted = F.QDialog.DialogCode.Accepted
+        geometry = types.ModuleType("rdkit.Geometry")
+        geometry.Point3D = lambda x, y, z: (x, y, z)
+        app, encode = MagicMock(), MagicMock()
+        app.processEvents.side_effect = on_events
+        self.dlg.current_mode_idx = len(self.dlg.frequencies) - 1
+        self.conf.SetAtomPosition.reset_mock()
+        with patch.object(
+            F.QDialog, "exec", lambda *_a: accepted, create=True
+        ), patch.object(
+            F.QFileDialog,
+            "getSaveFileName",
+            return_value=(os.path.join(self.tmp, "mode.gif"), ""),
+            create=True,
+        ), patch.object(F, "QApplication", app), patch.object(
+            F, "HAS_PIL", True
+        ), patch.object(F, "Image", MagicMock()), patch.object(
+            F, "encode_frames_to_gif", encode
+        ), patch.dict(sys.modules, {"rdkit.Geometry": geometry}):
+            self.dlg.save_gif()
+        return encode
+
+    def test_one_cycle_becomes_twenty_frames(self):
+        encode = self._export(None)
+        self.assertEqual(len(encode.call_args[0][0]), 20)
+
+    def test_closing_during_the_export_stops_it(self):
+        encode = self._export(lambda: self.dlg.closeEvent(MagicMock()))
+        encode.assert_not_called()
+        self.assertFalse(self.dlg._gif_saving)
+        self.assertFalse(self.dlg.is_playing)
+
+    def test_play_stays_disabled_in_manual_mode(self):
+        self.dlg.chk_manual_displ.setChecked(True)
+        self.dlg.stop_animation()
+        self.assertFalse(self.dlg.btn_play.isEnabled())
+        self.dlg.chk_manual_displ.setChecked(False)
+        self.dlg.stop_animation()
+        self.assertTrue(self.dlg.btn_play.isEnabled())
+
+
+class TestUnrecordedIntensities(TestPopulateList):
+    def test_a_missing_intensity_is_blank_not_zero(self):
+        self.dlg.frequencies = [{"freq": 1600.0, "ir": 0.0, "vector": []}]
+        self.dlg.populate_list()
+        row = self.tree.topLevelItem(0)
+        self.assertEqual((row.text(3), row.text(4)), ("0.00", ""))
 
 
 if __name__ == "__main__":

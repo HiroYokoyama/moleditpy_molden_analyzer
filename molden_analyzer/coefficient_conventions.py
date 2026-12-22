@@ -181,14 +181,17 @@ def detect_coefficient_convention(engine, vectors, max_orbitals=60):
     *vectors* are in the engine's canonical component order (see
     to_canonical_coefficients). Returns (name, factors, deviation);
     *factors* multiply each MO coefficient vector before evaluation.
-    "standard" (all ones) is kept whenever it normalizes the orbitals, and without testing when the basis has no
-    Cartesian d/f/g shell, the only place the writers disagree. "unknown"
+    "standard" (all ones) is kept whenever it normalizes the orbitals, and
+    without testing when the basis has no Cartesian d/f/g shell, the only place
+    the writers disagree, unless there are more orbitals than functions: PySCF
+    leaves h shells out of the file but keeps their orbitals. "unknown"
     means no convention tried does, and the coefficients are used as written.
     """
     ones = np.ones(engine.n_basis)
     has_cart = any(sh["type"] >= 2 and sh.get("cartesian") for sh in engine.shells)
-    vecs = [v for v in vectors if len(v) == engine.n_basis]
-    if not has_cart or not vecs:
+    # An orbital listed without coefficients says nothing about the convention.
+    vecs = [v for v in vectors if len(v) == engine.n_basis and np.any(v)]
+    if not vecs or (not has_cart and len(vecs) <= engine.n_basis):
         return "standard", ones, None
     if len(vecs) > max_orbitals:
         picks = np.linspace(0, len(vecs) - 1, max_orbitals).round().astype(int)

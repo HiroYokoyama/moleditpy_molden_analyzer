@@ -356,5 +356,102 @@ class TestLooksLikeMolden(unittest.TestCase):
         self.assertFalse(P.looks_like_molden("just some text\n"))
 
 
+class TestRecordsKeepTheirPlace(unittest.TestCase):
+    """An unreadable value must not shift the later ones onto the wrong mode or step."""
+
+    FREQ = """[Molden Format]
+[FREQ]
+-50.0
+1600.0
+3700.0
+[FR-COORD]
+O 0.0 0.0 0.0
+H 0.0 0.0 1.8
+[FR-NORM-COORD]
+vibration 1
+0.0 0.0 0.1
+0.0 0.0 0.1
+vibration 2
+0.0 0.0 0.2
+0.0 0.0 0.2
+vibration 3
+0.0 0.0 0.3
+0.0 0.0 0.3
+[INT]
+1.0
+2.0
+3.0
+"""
+
+    def _rows(self, text):
+        return [
+            (m["freq"], m.get("ir"), m["vector"][0][2])
+            for m in _parse(text)["frequencies"]
+        ]
+
+    def test_an_overflowed_frequency_does_not_shift_the_modes(self):
+        text = self.FREQ.replace("-50.0", "********")
+        self.assertEqual(self._rows(text), [(1600.0, 2.0, 0.2), (3700.0, 3.0, 0.3)])
+        self.assertTrue(any("vibration 1" in w for w in _parse(text)["warnings"]))
+
+    def test_an_overflowed_intensity_does_not_shift_the_others(self):
+        text = self.FREQ.replace("\n2.0\n", "\n********\n")
+        self.assertEqual(
+            self._rows(text), [(-50.0, 1.0, 0.1), (1600.0, None, 0.2), (3700.0, 3.0, 0.3)]
+        )
+
+    def test_intensities_not_in_the_file_are_not_reported_as_zero(self):
+        for mode in _parse(self.FREQ)["frequencies"]:
+            self.assertIn("ir", mode)
+            self.assertNotIn("raman", mode)
+        for mode in _parse(self.FREQ.split("[INT]")[0])["frequencies"]:
+            self.assertNotIn("ir", mode)
+
+    def test_a_malformed_geometry_does_not_shift_the_energies(self):
+        text = TestTrajectory.GEO_TEXT.replace("H 0.74 0.0 0.0\n2", "H ****** 0.0 0.0\n2")
+        self.assertEqual(
+            [(s["step"], s["energy"]) for s in _parse(text)["scan_steps"]], [(2, -1.1)]
+        )
+
+    def test_a_header_after_coefficients_starts_a_new_orbital(self):
+        text = WATER_AU.replace(" Sym= A\n", "", 1)
+        self.assertEqual(
+            [(o["sym"], o["energy"]) for o in _parse(text)["orbital_energies"]],
+            [("", -0.5), ("B", 0.3)],
+        )
+
+
+class TestGhostAtoms(unittest.TestCase):
+    SAMPLE = os.path.join(
+        os.path.dirname(__file__),
+        "sample_outputs",
+        "mo_reference",
+        "pyscf_h2o_631gd",
+        "pyscf_h2o_631gd.molden",
+    )
+
+    def test_an_atom_listed_without_shells_is_accepted(self):
+        """PySCF writes "4 0" and a blank line for a ghost atom without a basis."""
+        with open(self.SAMPLE, encoding="utf-8") as fh:
+            text = fh.read()
+        plain = _parse(text)
+        text = text.replace("[GTO]", "GHOST   4   0   0.0   0.0   3.0\n[GTO]")
+        text = text.replace("[5d", "4 0\n\n[5d", 1)
+        data = _parse(text)
+        self.assertEqual(data["atoms"], ["O", "H", "H", "X"])
+        self.assertEqual(data["basis_set_shells"], plain["basis_set_shells"])
+        self.assertEqual(data["mo_coeffs"], plain["mo_coeffs"])
+
+    def test_an_element_label_with_zero_charge_is_a_ghost(self):
+        """Header of a counterpoise He2 file from Psi4 1.0."""
+        data = _parse(
+            "[Molden Format]\n[Atoms] (AU)\n"
+            "HE   1    0   0.000000000000   0.000000000000  -1.417294599664\n"
+            "HE   2    2   0.000000000000   0.000000000000   1.417294599664\n"
+        )
+        self.assertEqual(data["atoms"], ["X", "He"])
+        self.assertEqual(data["atomic_numbers"], [0, 2])
+
+
 if __name__ == "__main__":
     unittest.main()

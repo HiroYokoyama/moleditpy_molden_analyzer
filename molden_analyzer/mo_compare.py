@@ -34,8 +34,10 @@ except ImportError:
 
 try:
     from .settings import load_section, save_section
+    from .utils import cube_is_current
 except ImportError:
     from settings import load_section, save_section
+    from utils import cube_is_current
 
 
 SLOT_COUNT = 4
@@ -307,7 +309,7 @@ class MOCompareDialog(QDialog):
             if key is None:
                 continue
             path = self._cube_path(display_id)
-            if (not path or not os.path.exists(path)) and key not in out:
+            if not self._has_cube(path) and key not in out:
                 out.append(key)
         return out
 
@@ -556,6 +558,11 @@ class MOCompareDialog(QDialog):
             )
             return None
 
+    def _has_cube(self, path):
+        """Whether *path* is a cube not older than the loaded Molden file."""
+        main_dlg = getattr(self.parent_dlg, "parent_dlg", None)
+        return cube_is_current(path, getattr(main_dlg, "parser", None))
+
     def render_all(self):
         """Draw every enabled slot's isosurfaces (skipping any missing cube)."""
         if getattr(self, "_is_closing", False) is True or self._suspend:
@@ -584,7 +591,7 @@ class MOCompareDialog(QDialog):
                 continue
             _key, display_id = slot.selection()
             path = self._cube_path(display_id)
-            if not path or not os.path.exists(path):
+            if not self._has_cube(path):
                 self._remove_actors(slot.prefix)
                 missing += 1
                 continue

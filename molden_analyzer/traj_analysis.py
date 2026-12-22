@@ -1286,6 +1286,8 @@ class TrajectoryResultDialog(QDialog):
                 self.slider.setValue(i)
                 # Force update
                 QApplication.processEvents()
+                if getattr(self, "_is_closing", False) is True:
+                    return
                 mw.plotter.render()
 
                 img_array = mw.plotter.screenshot(
@@ -1307,9 +1309,10 @@ class TrajectoryResultDialog(QDialog):
             self._gif_saving = False
             self.btn_save_gif.setEnabled(True)
             self.setCursor(Qt.CursorShape.ArrowCursor)
-            self.slider.setValue(original_idx)
-            if was_playing:
-                self.toggle_play()
+            if getattr(self, "_is_closing", False) is not True:
+                self.slider.setValue(original_idx)
+                if was_playing:
+                    self.toggle_play()
 
     # pylint: enable=duplicate-code
 
