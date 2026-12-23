@@ -273,6 +273,25 @@ class TestButtonStates(_GuiCase):
         self.dlg.update_file_info_labels()
         self.assertIn("#dc3545", self.dlg.lbl_status.styleSheet())
 
+    def test_the_parsers_warnings_are_shown(self):
+        self.parser.data = self._data(warnings=["first", "second"])
+        self.dlg.update_file_info_labels()
+        self.assertTrue(self.dlg.lbl_warnings.isVisible())
+        self.assertEqual(self.dlg.lbl_warnings.text(), "Warning: first\nWarning: second")
+
+    def test_many_warnings_are_cut_to_the_tooltip(self):
+        self.parser.data = self._data(warnings=[f"w{k}" for k in range(9)])
+        self.dlg.update_file_info_labels()
+        self.assertEqual(self.dlg.lbl_warnings.text().splitlines()[-1], "... and 6 more")
+        self.assertIn("w8", self.dlg.lbl_warnings.toolTip())
+
+    def test_warnings_disappear_with_the_next_file(self):
+        self.parser.data = self._data(warnings=["first"])
+        self.dlg.update_file_info_labels()
+        self.parser.data = self._data()
+        self.dlg.update_file_info_labels()
+        self.assertFalse(self.dlg.lbl_warnings.isVisible())
+
     def test_no_file_is_shown_in_grey(self):
         self.dlg.file_path = ""
         self.dlg.update_file_info_labels()

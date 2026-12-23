@@ -228,7 +228,8 @@ class _DialogPath:
         if self.worker.call_count != 1:
             raise AssertionError(f"row {label!r}: CalcWorker started {self.worker.call_count} times")
         args = self.worker.call_args[0]
-        engine, key, coeffs = args[0], args[1], np.asarray(args[6], dtype=float)
+        key = args[1].split(" | ")[0]
+        engine, coeffs = args[0], np.asarray(args[6], dtype=float)
         return key, engine.evaluate_mo_on_grid(key, pts, coeffs)
 
     def engine(self):

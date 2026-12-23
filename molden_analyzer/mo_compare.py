@@ -559,7 +559,7 @@ class MOCompareDialog(QDialog):
             return None
 
     def _has_cube(self, path):
-        """Whether *path* is a cube not older than the loaded Molden file."""
+        """Whether *path* is a cube computed from the loaded Molden file."""
         main_dlg = getattr(self.parent_dlg, "parent_dlg", None)
         return cube_is_current(path, getattr(main_dlg, "parser", None))
 

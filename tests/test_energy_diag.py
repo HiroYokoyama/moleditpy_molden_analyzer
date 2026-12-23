@@ -753,6 +753,19 @@ class TestCubeLookupFreshnessAndPath(TestCubeLookupStaysWithTheLoadedFile):
             self._dialog(host).try_load_cube(5, "HOMO")
         host.load_file_by_path.assert_not_called()
 
+    def test_a_newer_cube_of_another_file_is_not_loaded(self):
+        cube = self._touch("job_MO_5.cube", subdir="job_cubes")
+        with open(cube, "w", encoding="utf-8") as fh:
+            fh.write("Molden Analyzer Cube File: MO 6_restricted | source=0123\n")
+        host = self._host_for("job.out")
+        host.parent_dlg.parser.source_id = "4567"
+        with patch.object(E.QMessageBox, "question", return_value="no"):
+            self._dialog(host).try_load_cube(5, "HOMO")
+        host.load_file_by_path.assert_not_called()
+        host.parent_dlg.parser.source_id = "0123"
+        self._dialog(host).try_load_cube(5, "HOMO")
+        host.load_file_by_path.assert_called_once_with(cube)
+
     def test_a_folder_name_with_brackets_is_searched(self):
         self.dir = os.path.join(self.dir, "[Fe] run")
         path = self._touch("job_MO_5.cube", subdir="job_cubes")

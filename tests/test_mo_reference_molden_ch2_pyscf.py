@@ -87,7 +87,8 @@ What is checked, and what was measured (2026-12, numpy 2.5):
     Without the orca_2mkl sign conversion: C S C^T deviates by 3.36 (alpha)
     and 3.31 (beta); alpha 4 and beta 2 miss the cubes by rel L2 2.1e-3
     and 1.4e-2 (alpha 3 and beta 3 carry no f(+-3) weight and still match,
-    1.4e-6). The PySCF orbitals drawn with another writer's factors miss
+    1.4e-6). The norms give this away, and the dialog reverses the signs
+    itself. The PySCF orbitals drawn with another writer's factors miss
     MO 57 by rel L2 1.09 (Psi4 <= 1.3.2), 12.1 (CFOUR), 14.8 (Turbomole).
 """
 
@@ -253,7 +254,8 @@ class _DialogPath:
         if self.worker.call_count != 1:
             raise AssertionError(f"row {label!r}: CalcWorker started {self.worker.call_count} times")
         args = self.worker.call_args[0]
-        engine, key, coeffs = args[0], args[1], np.asarray(args[6], dtype=float)
+        key = args[1].split(" | ")[0]
+        engine, coeffs = args[0], np.asarray(args[6], dtype=float)
         return key, engine.evaluate_mo_on_grid(key, pts, coeffs)
 
     def engine(self):
@@ -369,7 +371,7 @@ class TestTripletCH2AgainstOrca(_Base):
 
 
 class TestTripletCH2WithoutTheOrcaSignConversion(_Base):
-    """The same checks fail when orca_2mkl's f(+-3) signs are read as written."""
+    """f(+-3) signs read as written: wrong in the data, corrected by the dialog."""
 
     SIGN_FIX = False
 
@@ -382,15 +384,15 @@ class TestTripletCH2WithoutTheOrcaSignConversion(_Base):
                 # measured: alpha 3.36, beta 3.31
                 self.assertGreater(dev, 1.0, f"{spin}: max |C S C^T - 1| = {dev:.3e}")
 
-    def test_orbitals_with_f_weight_no_longer_match(self):
+    def test_the_dialog_corrects_the_orbitals_with_f_weight(self):
         for name in SIGN_SENSITIVE:
             label = ORCA_CUBES[name][0]
             with self.subTest(cube=name):
                 pts, ref, _c = self._cube("orca_ch2_triplet", name, ORCA_MARGIN)
                 _k, vals = self.path.evaluate_row(label, pts)
                 m = _metrics(vals, ref)
-                # measured: alpha 4 2.1e-3, beta 2 1.4e-2
-                self.assertGreater(m["rel_l2"], 100 * REL_L2_TOL, f"{name}: {m}")
+                # as read they miss by rel L2 2.1e-3 (alpha 4) and 1.4e-2 (beta 2)
+                self._assert_matches(m, f"{name}: {m}")
 
 
 class TestCartesianPySCF(_Base):

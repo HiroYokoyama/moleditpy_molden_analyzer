@@ -20,6 +20,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, os.path.dirname(__file__))
 import gui_harness  # noqa: E402
 
+P = gui_harness.load_isolated("parser")
 M = gui_harness.load_isolated("mo_analysis")
 
 EV_PER_HARTREE = 27.2114
@@ -276,6 +277,82 @@ class TestCubePath(_MOCase):
             if self.dlg.tree.topLevelItem(i).text(0) == "1"
         )
         self.assertEqual(row.backgrounds, {})
+
+
+class TestCubesOfAnotherFile(_MOCase):
+    """A cube belongs to the text it was computed from, whatever its date or name."""
+
+    SAMPLE = os.path.join(
+        os.path.dirname(__file__), "sample_outputs", "h2co_tzvp.molden.input"
+    )
+
+    def setUp(self):
+        super().setUp()
+        with open(self.SAMPLE, encoding="utf-8") as fh:
+            self.text = fh.read()
+
+    def _open(self, name, text):
+        """The MO dialog of *text* saved as *name*."""
+        path = os.path.join(self.tmp, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        parser = P.MoldenParser()
+        parser.load_from_memory(text, path)
+        self.host.parser = parser
+        dlg = self._make(parser.data["mo_coeffs"])
+        dlg.mw = None
+        dlg.spin_pts.setValue(4)
+        return dlg
+
+    def _draw(self, dlg, *keys):
+        """Compute the cubes of *keys*; the paths, in order."""
+        if len(keys) == 1:
+            dlg._generate_single_mo(keys[0])
+        else:
+            dlg._generate_batch_mos(list(keys))
+        dlg.worker.run()
+        paths = [dlg.get_cube_path(k.split("_")[0]) for k in keys]
+        for path in paths:
+            self.assertTrue(dlg._has_current_cube(path), path)
+        return paths
+
+    def _rerun(self):
+        return self.text.replace("Molden file", "Another Molden file", 1)
+
+    def test_a_rerun_with_an_older_date_does_not_keep_the_cubes(self):
+        paths = self._draw(self._open("job.molden", self.text), "7_restricted")
+        dlg = self._open("job.molden", self._rerun())
+        os.utime(os.path.join(self.tmp, "job.molden"), (1000, 1000))
+        self.assertFalse(dlg._has_current_cube(paths[0]))
+
+    def test_cubes_of_a_batch_are_marked_too(self):
+        paths = self._draw(
+            self._open("job.molden", self.text), "7_restricted", "8_restricted"
+        )
+        with open(paths[1], encoding="utf-8") as fh:
+            self.assertRegex(fh.readline(), r"MO 9_restricted \| source=[0-9a-f]{16}$")
+        dlg = self._open("job.molden", self._rerun())
+        self.assertEqual([dlg._has_current_cube(p) for p in paths], [False, False])
+
+    def test_two_files_with_one_stem_do_not_share_cubes(self):
+        self._draw(self._open("job.molden", self.text), "7_restricted")
+        dlg = self._open("job.mold", self._rerun())
+        os.utime(os.path.join(self.tmp, "job.mold"), (1000, 1000))
+        path = dlg.get_cube_path("7")
+        self.assertTrue(os.path.exists(path))
+        self.assertFalse(dlg._has_current_cube(path))
+
+    def test_the_same_text_keeps_its_cubes_whatever_the_date(self):
+        paths = self._draw(self._open("job.molden", self.text), "7_restricted")
+        os.utime(paths[0], (1000, 1000))
+        self.assertTrue(self._open("job.molden", self.text)._has_current_cube(paths[0]))
+
+    def test_a_cube_of_an_older_version_is_computed_again(self):
+        dlg = self._open("job.molden", self.text)
+        path = self._draw(dlg, "7_restricted")[0]
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("Molden Analyzer Cube File: MO 8_restricted\n")
+        self.assertFalse(dlg._has_current_cube(path))
 
 
 # ---------------------------------------------------------------------------

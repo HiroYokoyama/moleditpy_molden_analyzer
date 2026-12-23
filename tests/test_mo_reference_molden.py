@@ -53,13 +53,14 @@ What is checked, and what was measured (2026-12, numpy 2.5):
     the .gbw, so the partners are compared individually.
 
 (c) Without the parser's orca_2mkl sign conversion (f(+-3), g(+-3), g(+-4)
-    negated; MoldenParser._component_signs) the same checks fail:
+    negated; MoldenParser._component_signs) the coefficients as read fail:
         C S C^T:  TZVP max dev 1.75, QZVP 14.87 (norm of MO 247 in QZVP 3.39)
         cubes:    TZVP 246 cos 0.624, rel L2 0.88;  247 cos 0.362, rel L2 1.15
                   QZVP 468 cos 0.778, rel L2 0.65;  471 cos -0.093, rel L2 1.42
                   and even the HOMO/LUMO, with little f/g weight, miss the
                   rel L2 tolerance (TZVP 3.6e-3 / 2.4e-3, QZVP 5.4e-3 / 9.1e-3).
-    The last class asserts that, so the guard cannot quietly stop guarding.
+    The norms give this away, so the MO dialog reverses the signs itself and
+    the cubes match again. The last class asserts both.
 """
 
 import gzip
@@ -265,7 +266,7 @@ class TestNiCO4AgainstOrca(_Base):
 
 
 class TestWithoutTheOrcaSignConversion(_Base):
-    """The same checks fail when orca_2mkl's f/g signs are read as written."""
+    """f/g signs read as written: wrong in the data, corrected by the dialog."""
 
     SIGN_FIX = False
 
@@ -278,17 +279,14 @@ class TestWithoutTheOrcaSignConversion(_Base):
                 # measured: TZVP 1.75, QZVP 14.87
                 self.assertGreater(dev, 1.0, f"{tag}: max |C S C^T - 1| = {dev:.3e}")
 
-    def test_cubes_no_longer_match(self):
+    def test_the_dialog_corrects_the_signs_to_match_the_cubes(self):
         for tag, (_n, mos) in JOBS.items():
             for mo in mos:
                 with self.subTest(basis=tag, mo=mo):
                     m = _cube_metrics(tag, mo, self.parsers[tag], self._tmp)
                     msg = f"{tag} MO {mo}: {m}"
-                    self.assertGreater(m["rel_l2"], REL_L2_TOL, msg)
-                    if (tag, mo) in FG_MOS:
-                        # measured: cos 0.624 / 0.362 / 0.778 / -0.093
-                        self.assertLess(m["cos"], 0.8, msg)
-                        self.assertGreater(m["rel_l2"], 0.5, msg)
+                    self.assertLessEqual(m["rel_l2"], REL_L2_TOL, msg)
+                    self.assertGreaterEqual(m["cos"], 1.0 - COS_TOL, msg)
 
 
 if __name__ == "__main__":
