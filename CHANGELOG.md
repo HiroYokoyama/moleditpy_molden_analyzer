@@ -3,6 +3,15 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.2.2 — 2026-12-23
+
+- **Wrong results** (up to 1.2.1): the word "orca" anywhere in the title of a file from another program turned the signs of its f, g, h and i functions (m = 3 and 4), which distorted the orbitals. Only `orca_2mkl`'s own title counts now, and the signs are also checked against the orbital norms and corrected. Redo orbital pictures of such files.
+- **Wrong results** (up to 1.2.1): orbital cubes of an earlier calculation could still be shown when the new file had an older date, when they were computed between the overwrite and Reload, or when two files share a name (`h2o.molden`, `h2o.mold`). A cube now records which file it was computed from. Cubes of earlier versions are computed again when they are next needed.
+- **Wrong results** (up to 1.2.1): exponents were multiplied by the scale factor in the `[GTO]` shell header, which the format calls no longer functional. It is ignored now; a factor of 0.00 no longer stops the file from opening.
+- **Wrong results** (up to 1.2.1): with fewer `[INT]` than `[FREQ]` rows, the intensities were given to the first modes. They now go to the vibrations when `[FREQ]` also lists translations and rotations as zeros, and are otherwise left out with a warning.
+- Orbitals over spherical functions are checked for normalization too, as Cartesian ones were, and a message says when their shapes may be distorted. Basis sets above some 1300 functions are not checked, to keep the window responsive.
+- Warnings about the file, until now printed only by the command line, are shown in the main window.
+
 ## 1.2.1 — 2026-12-22
 
 - **Wrong results** (up to 1.2.0): after rerunning a calculation under the same file name, the orbital cubes of the earlier run were shown. A cube older than the Molden file is now computed again. Redo orbital pictures made after such a rerun.

@@ -9,6 +9,7 @@ estimated instead of reported as not recorded).
 """
 
 import os
+import re
 import sys
 import unittest
 
@@ -406,6 +407,30 @@ vibration 3
             self.assertNotIn("raman", mode)
         for mode in _parse(self.FREQ.split("[INT]")[0])["frequencies"]:
             self.assertNotIn("ir", mode)
+
+    def test_too_few_intensities_are_not_paired_from_the_first_mode(self):
+        text = self.FREQ.replace("[INT]\n1.0\n", "[INT]\n")
+        self.assertEqual([ir for _f, ir, _v in self._rows(text)], [None] * 3)
+        self.assertTrue(any("[INT] has 2 rows" in w for w in _parse(text)["warnings"]))
+
+    def test_too_many_intensities_are_not_paired_either(self):
+        text = self.FREQ + "4.0\n"
+        self.assertEqual([ir for _f, ir, _v in self._rows(text)], [None] * 3)
+        self.assertTrue(any("[INT] has 4 rows" in w for w in _parse(text)["warnings"]))
+
+    def test_intensities_of_the_vibrations_alone_skip_the_zero_modes(self):
+        text = self.FREQ.replace("-50.0", "0.00").replace("[INT]\n1.0\n", "[INT]\n")
+        self.assertEqual([ir for _f, ir, _v in self._rows(text)], [None, 2.0, 3.0])
+        self.assertEqual(_parse(text)["warnings"], [])
+
+    def test_the_scale_factor_of_a_shell_is_ignored(self):
+        """The format calls it no longer functional; some writers put 0.00 there."""
+        want = _parse(WATER_AU)["basis_set_shells"]
+        for factor in ("0.00", "1.24", ""):
+            with self.subTest(factor=factor):
+                text = re.sub(r"(?m)^(\s*[spd]\s+\d+)\s+1\.0+", rf"\1 {factor}", WATER_AU)
+                self.assertNotEqual(text, WATER_AU)
+                self.assertEqual(_parse(text)["basis_set_shells"], want)
 
     def test_a_malformed_geometry_does_not_shift_the_energies(self):
         text = TestTrajectory.GEO_TEXT.replace("H 0.74 0.0 0.0\n2", "H ****** 0.0 0.0\n2")

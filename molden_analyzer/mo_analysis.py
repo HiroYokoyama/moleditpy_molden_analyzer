@@ -35,6 +35,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QBrush
 from .utils import (
     cube_is_current,
+    cube_label,
     frontier_offsets,
     get_default_export_path,
     notify,
@@ -53,6 +54,8 @@ try:
         read_generation_settings,
     )
     from .coefficient_conventions import (
+        REVERSED_SIGNS,
+        UNCHECKED,
         detect_coefficient_convention,
         to_canonical_coefficients,
     )
@@ -69,6 +72,8 @@ except ImportError:
             read_generation_settings,
         )
         from coefficient_conventions import (
+            REVERSED_SIGNS,
+            UNCHECKED,
             detect_coefficient_convention,
             to_canonical_coefficients,
         )
@@ -80,6 +85,7 @@ except ImportError:
         BatchCalcWorker = None
         CalcWorker = None
         CubeVisualizer = None
+        REVERSED_SIGNS = UNCHECKED = None
         detect_coefficient_convention = None
         to_canonical_coefficients = None
         read_generation_settings = None
@@ -174,7 +180,7 @@ class MODialog(QDialog):
         return None
 
     def _has_current_cube(self, path):
-        """Whether *path* is a cube made since the loaded file was last written."""
+        """Whether *path* is a cube computed from the loaded file."""
         # The cube name comes from the file name, so a rerun job that overwrites
         # its Molden file would otherwise show the previous run's orbitals.
         return cube_is_current(path, getattr(self.parent_dlg, "parser", None))
@@ -681,8 +687,9 @@ class MODialog(QDialog):
 
         Several writers (Turbomole, CFOUR, older Psi4) normalize Cartesian
         d/f/g functions differently from the engine; their orbitals then
-        render with the wrong d/f/g weight. Decided once per file by which
-        convention makes the orbitals normalized.
+        render with the wrong d/f/g weight. The signs of spherical f to i
+        functions depend on the writer too, which only a free-text title
+        names. Decided once per file by what makes the orbitals normalized.
         """
         data = self.parent_dlg.parser.data
         cached = getattr(self, "_coef_convention", None)
@@ -732,6 +739,23 @@ class MODialog(QDialog):
                     "basis set; orbital shapes may be distorted.",
                     10000,
                 )
+            elif convention == UNCHECKED:
+                logging.info(
+                    "MO: the basis set of %s is too large to check the orbital "
+                    "normalization; using the coefficients as written",
+                    name,
+                )
+            elif convention == REVERSED_SIGNS:
+                logging.warning(
+                    "MO: orbitals of %s are normalized only with the opposite "
+                    "sign of the m = +-3, +-4 functions; reversed them",
+                    name,
+                )
+                notify(
+                    self,
+                    "The signs of this file's f to i functions were corrected.",
+                    8000,
+                )
             elif convention != "standard":
                 logging.info(
                     "MO: %s writes Cartesian d/f/g coefficients in the %s "
@@ -759,7 +783,7 @@ class MODialog(QDialog):
         if not path or not os.path.exists(path):
             return "Not generated yet"
         if not self._has_current_cube(path):
-            return "Cached cube is older than the Molden file"
+            return "The cube on disk is from another file or an older version"
         if read_generation_settings is None:
             return "Cube on disk"
 
@@ -1117,7 +1141,7 @@ class MODialog(QDialog):
 
         worker = CalcWorker(
             engine,
-            key,
+            cube_label(key, self.parent_dlg.parser),
             self.spin_pts.value(),
             self.spin_margin.value(),
             self.parent_dlg.parser.data["atoms"],
@@ -1188,10 +1212,13 @@ class MODialog(QDialog):
         self._ensure_progress_dialog(f"Generating {len(pending)} orbitals...")
 
         engine = pending[0][2]
-        tasks = [
-            (key, dense_vec, out_path)
-            for key, _did, _eng, dense_vec, out_path in pending
-        ]
+        # The worker writes the label into the cube and reports it back.
+        keys_by_label = {}
+        tasks = []
+        for key, _did, _eng, dense_vec, out_path in pending:
+            label = cube_label(key, self.parent_dlg.parser)
+            keys_by_label[label] = key
+            tasks.append((label, dense_vec, out_path))
         worker = BatchCalcWorker(
             engine,
             tasks,
@@ -1206,7 +1233,7 @@ class MODialog(QDialog):
             if getattr(self, "_is_closing", False) is True:
                 return
             if success:
-                self._highlight_mo_item(mo_key)
+                self._highlight_mo_item(keys_by_label.get(mo_key, mo_key))
                 self._set_diag_status(f"Generated: {os.path.basename(res)}")
 
         def on_batch_finished(success, res):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import stat
 import time
 
@@ -246,10 +247,38 @@ def describe_contents(data: dict) -> tuple[str, bool]:
     return ", ".join(parts), bool(mos or modes or steps or atoms)
 
 
+#: How the first line of this plugin's cubes starts, and the mark it adds there.
+_OWN_CUBE = "Molden Analyzer Cube File:"
+_CUBE_SOURCE = re.compile(r"\| source=([0-9a-f]+)\s*$")
+
+
+def cube_label(key, parser) -> str:
+    """Orbital *key* with the mark of the Molden text it comes from, for a cube's title."""
+    source_id = getattr(parser, "source_id", None)
+    if not isinstance(source_id, str) or not source_id:
+        return str(key)
+    return f"{key} | source={source_id}"
+
+
 def cube_is_current(path, parser) -> bool:
-    """Whether cube *path* exists and is not older than the file *parser* read."""
+    """Whether cube *path* exists and was computed from the text *parser* read.
+
+    This plugin's cubes name that text; one without the mark is from an older
+    version and is computed again. Other programs' cubes are judged by date.
+    """
     if not path or not os.path.exists(path):
         return False
+    source_id = getattr(parser, "source_id", None)
+    if isinstance(source_id, str) and source_id:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                title = handle.readline(500)
+        except OSError as exc:
+            logging.warning("Could not read the title of cube %s: %s", path, exc)
+            return False
+        if title.startswith(_OWN_CUBE):
+            mark = _CUBE_SOURCE.search(title)
+            return mark is not None and mark.group(1) == source_id
     source = getattr(parser, "filename", None)
     if not isinstance(source, str) or not os.path.isfile(source):
         return True

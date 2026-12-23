@@ -57,7 +57,7 @@ def _binomial_terms(dist, power, comb):
     return terms
 
 
-def overlap_matrix(engine, chunk=256):  # pylint: disable=too-many-locals
+def overlap_matrix(engine, chunk=64):  # pylint: disable=too-many-locals
     """Overlap matrix of the engine's basis functions, as it evaluates them.
 
     Analytic overlaps of the Cartesian Gaussian terms: what shows whether
@@ -163,6 +163,17 @@ CARTESIAN_COEFFICIENT_CONVENTIONS = {
 #: Largest |<psi|psi> - 1| accepted as a normalized orbital.
 NORM_TOLERANCE = 1e-3
 
+#: The spherical m = +-3 and +-4 components of f to i shells with the sign that
+#: the parser did not expect: orca_2mkl inverts them, every other writer does not.
+REVERSED_SIGNS = "reversed f-i signs"
+
+#: Result for a spherical basis too large to check while the user waits.
+UNCHECKED = "unchecked"
+
+#: Gaussian terms up to which a spherical basis is checked. The time grows with
+#: the square: 2500 terms (some 1300 functions) take about 6 s.
+MAX_CHECKED_TERMS = 2500
+
 
 def _convention_factors(engine, convention):
     """Per-basis-function coefficient factors for one Cartesian convention."""
@@ -175,24 +186,41 @@ def _convention_factors(engine, convention):
     return factors
 
 
+def _sign_factors(engine):
+    """-1 on the spherical m = +-3, +-4 components of f to i shells, or None without any."""
+    factors = np.ones(engine.n_basis)
+    for sh in engine.shells:
+        if sh["type"] >= 3 and not sh.get("cartesian"):
+            # m = 0, +1, -1, +2, -2, then +3, -3 and, from g on, +4, -4.
+            start = sh["start_idx"]
+            factors[start + 5 : start + min(9, 2 * sh["type"] + 1)] = -1.0
+    return factors if np.any(factors < 0) else None
+
+
 def detect_coefficient_convention(engine, vectors, max_orbitals=60):
-    """Which Cartesian convention makes the file's orbitals normalized.
+    """Which coefficient convention makes the file's orbitals normalized.
 
     *vectors* are in the engine's canonical component order (see
     to_canonical_coefficients). Returns (name, factors, deviation);
     *factors* multiply each MO coefficient vector before evaluation.
-    "standard" (all ones) is kept whenever it normalizes the orbitals, and
-    without testing when the basis has no Cartesian d/f/g shell, the only place
-    the writers disagree, unless there are more orbitals than functions: PySCF
-    leaves h shells out of the file but keeps their orbitals. "unknown"
-    means no convention tried does, and the coefficients are used as written.
+    "standard" (all ones) is kept whenever it normalizes the orbitals.
+    "unknown" means no convention tried does, and the coefficients are used as
+    written. UNCHECKED means that a spherical basis was too large to test.
     """
     ones = np.ones(engine.n_basis)
     has_cart = any(sh["type"] >= 2 and sh.get("cartesian") for sh in engine.shells)
     # An orbital listed without coefficients says nothing about the convention.
     vecs = [v for v in vectors if len(v) == engine.n_basis and np.any(v)]
-    if not vecs or (not has_cart and len(vecs) <= engine.n_basis):
+    if not vecs:
         return "standard", ones, None
+    # More orbitals than functions: PySCF leaves h shells out of the file but
+    # keeps their orbitals, so such a file is checked whatever its size.
+    if (
+        not has_cart
+        and len(vecs) <= engine.n_basis
+        and len(_primitive_terms(engine)[0]) > MAX_CHECKED_TERMS
+    ):
+        return UNCHECKED, ones, None
     if len(vecs) > max_orbitals:
         picks = np.linspace(0, len(vecs) - 1, max_orbitals).round().astype(int)
         vecs = [vecs[i] for i in picks]
@@ -203,6 +231,9 @@ def detect_coefficient_convention(engine, vectors, max_orbitals=60):
         (name, _convention_factors(engine, conv))
         for name, conv in CARTESIAN_COEFFICIENT_CONVENTIONS.items()
     ]
+    signs = _sign_factors(engine)
+    if signs is not None:
+        candidates.append((REVERSED_SIGNS, signs))
     results = []
     for name, factors in candidates:
         norms = orbital_norms(vecs * factors, overlap)

@@ -7,6 +7,7 @@ Anything else is kept by name in ``data["sections"]`` and otherwise ignored.
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import logging
 import math
@@ -165,6 +166,7 @@ class MoldenParser:
     def __init__(self):
         self.filename = ""
         self.raw_content = ""
+        self.source_id = ""
         self.lines = []
         self.sections = {}
         self._reset_data()
@@ -219,6 +221,9 @@ class MoldenParser:
         self._reset_data()
         self.filename = filename
         self.raw_content = content
+        self.source_id = hashlib.sha256(
+            content.encode("utf-8", "surrogatepass")
+        ).hexdigest()[:16]
         self.lines = content.splitlines()
         self._split_sections()
         self.parse_all(progress=progress)
@@ -286,7 +291,8 @@ class MoldenParser:
         banner = " ".join(t.strip() for t in self._body("MOLDEN FORMAT") if t.strip())
         low = f"{title} {banner}".lower()
         for key, name in (
-            ("orca", "ORCA"),
+            # Not a bare "orca": it turns f to i signs, and a title is free text.
+            ("orca_2mkl", "ORCA"),
             ("psi4", "Psi4"),
             ("pyscf", "PySCF"),
             ("molpro", "Molpro"),
@@ -387,8 +393,8 @@ class MoldenParser:
             if atom_idx is None:
                 raise MoldenFormatError("[GTO] shell before any atom index")
             try:
+                # The third field, a scale factor, is no longer functional.
                 n_prim = int(parts[1])
-                scale = _to_float(parts[2]) if len(parts) > 2 else 1.0
             except (IndexError, ValueError) as e:
                 raise MoldenFormatError(
                     f"[GTO] shell header {body[i - 1]!r} unreadable: {e}"
@@ -400,7 +406,7 @@ class MoldenParser:
                 vals = body[i].split()
                 i += 1
                 try:
-                    exps.append(_to_float(vals[0]) * scale * scale)
+                    exps.append(_to_float(vals[0]))
                     c1.append(_to_float(vals[1]))
                     if head == "sp":
                         c2.append(_to_float(vals[2]))
@@ -745,7 +751,7 @@ class MoldenParser:
             except ValueError:
                 logging.warning("Molden: unreadable [INT] row %r", line)
                 ints.append([])
-        for mode, row in zip(modes, ints):
+        for mode, row in zip(self._modes_with_intensity(modes, len(ints)), ints):
             if row:
                 mode["ir"] = row[0]
             if len(row) > 1:
@@ -756,6 +762,20 @@ class MoldenParser:
                 f"[FREQ] value of vibration {', '.join(unread)} is unreadable; left out."
             )
         self.data["frequencies"] = [m for m in modes if m["freq"] is not None]
+
+    def _modes_with_intensity(self, modes, n_rows):
+        """The modes the *n_rows* rows of [INT] belong to, or [] when it is unclear."""
+        if not n_rows or n_rows == len(modes):
+            return modes
+        # A writer may list translations and rotations in [FREQ] only, as zeros.
+        vibrations = [m for m in modes if m["freq"] is None or m["freq"] != 0.0]
+        if n_rows == len(vibrations):
+            return vibrations
+        self.data["warnings"].append(
+            f"[INT] has {n_rows} rows for {len(modes)} [FREQ] values; which "
+            "vibrations they belong to is not recorded, so intensities are left out."
+        )
+        return []
 
     def parse_trajectory(self):
         """[GEOMETRIES] XYZ frames, paired with [GEOCONV] energies."""

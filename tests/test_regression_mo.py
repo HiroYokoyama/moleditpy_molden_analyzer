@@ -237,13 +237,60 @@ class TestCartesianCoefficientConventions(unittest.TestCase):
         self.assertEqual(name, "CFOUR")
         np.testing.assert_allclose(C.orbital_norms(vecs * factors, s), 1.0, atol=1e-10)
 
-    def test_spherical_files_are_not_rescaled(self):
+    def _spherical(self, title=None):
         with open(os.path.join(SAMPLES, "h2co_tzvp.molden.input"), encoding="utf-8") as fh:
-            data = _parse(fh.read()).data
-        eng = _engine(data)
-        name, factors, dev = C.detect_coefficient_convention(eng, _matrix(data, "restricted"))
+            text = fh.read()
+        if title:
+            text = text.replace("Molden file created by orca_2mkl for BaseName=h2co_tzvp", title)
+        data = _parse(text).data
+        return _engine(data), _matrix(data, "restricted")
+
+    def test_spherical_files_are_checked_and_not_rescaled(self):
+        eng, vecs = self._spherical()
+        name, factors, dev = C.detect_coefficient_convention(eng, vecs)
         self.assertEqual(name, "standard")
-        self.assertIsNone(dev)
+        self.assertLess(dev, 1e-8)
+        self.assertTrue(np.all(factors == 1.0))
+
+    def test_signs_the_title_did_not_name_are_found_from_the_norms(self):
+        eng, right = self._spherical()
+        _eng, as_written = self._spherical("Formaldehyde")
+        name, factors, dev = C.detect_coefficient_convention(eng, as_written)
+        self.assertEqual(name, C.REVERSED_SIGNS)
+        self.assertLess(dev, 1e-8)
+        self.assertGreater(np.abs(as_written - right).max(), 0.1)
+        np.testing.assert_array_equal(as_written * factors, right)
+
+    def test_the_signs_of_g_h_and_i_functions(self):
+        folder = os.path.join(SAMPLES, "mo_reference", "orca_h2o_ccpv6z")
+        path = os.path.join(folder, "orca_h2o_ccpv6z.molden.input.gz")
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            text = fh.read()
+        right = _parse(text).data
+        with patch.object(P.MoldenParser, "_component_signs", lambda self, n: [1.0] * n):
+            data = _parse(text).data
+        name, factors, dev = C.detect_coefficient_convention(
+            _engine(data), _matrix(data, "restricted")
+        )
+        self.assertEqual(name, C.REVERSED_SIGNS)
+        self.assertLess(dev, 1e-8)
+        np.testing.assert_array_equal(
+            _matrix(data, "restricted") * factors, _matrix(right, "restricted")
+        )
+
+    def test_a_distorted_spherical_file_is_reported(self):
+        eng, vecs = self._spherical()
+        vecs[:, 10:20] *= 1.7
+        name, factors, dev = C.detect_coefficient_convention(eng, vecs)
+        self.assertEqual(name, "unknown")
+        self.assertTrue(np.all(factors == 1.0))
+        self.assertGreater(dev, 0.1)
+
+    def test_a_spherical_file_too_large_to_check_says_so(self):
+        eng, vecs = self._spherical()
+        with patch.object(C, "MAX_CHECKED_TERMS", 10):
+            name, factors, dev = C.detect_coefficient_convention(eng, vecs)
+        self.assertEqual((name, dev), (C.UNCHECKED, None))
         self.assertTrue(np.all(factors == 1.0))
 
     def test_an_unknown_convention_is_reported_and_left_alone(self):
@@ -301,6 +348,25 @@ class TestDialogDrawsRescaledCoefficients(unittest.TestCase):
             self.dlg._generate_single_mo(f"{idx}_restricted")
             sent = self.worker.call_args[0][6]
             np.testing.assert_allclose(sent, self.rows[idx], atol=1e-10)
+
+
+class TestSignsWithAnOrcaTitle(unittest.TestCase):
+    """The title is free text: only orca_2mkl's own words mean its signs."""
+
+    PYSCF = os.path.join(
+        SAMPLES, "mo_reference", "pyscf_h2o_ccpv5z", "pyscf_h2o_ccpv5z.molden.gz"
+    )
+
+    def _pyscf(self):
+        with gzip.open(self.PYSCF, "rt", encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_a_title_mentioning_orca_does_not_turn_signs(self):
+        text = self._pyscf()
+        titled = text.replace("[Atoms]", "[Title]\ncompared with the orca job\n[Atoms]", 1)
+        plain, data = _parse(text).data, _parse(titled).data
+        self.assertEqual(data["program"], "PySCF")
+        self.assertEqual(data["mo_coeffs"], plain["mo_coeffs"])
 
 
 class TestCoefficientsNotMatchingTheBasis(unittest.TestCase):

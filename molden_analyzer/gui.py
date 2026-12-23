@@ -200,6 +200,19 @@ def build_status_suffix(data: dict) -> tuple[str, int]:
     return f" ({n} {label}: {shown} cm-1)", n
 
 
+#: Parser warnings listed in the window; the tooltip holds the others.
+MAX_SHOWN_WARNINGS = 3
+
+
+def warning_texts(warnings: list) -> tuple[str, str]:
+    """The parser's warnings as shown in the window, and all of them for the tooltip."""
+    lines = [f"Warning: {text}" for text in warnings]
+    shown = lines[:MAX_SHOWN_WARNINGS]
+    if len(lines) > len(shown):
+        shown.append(f"... and {len(lines) - len(shown)} more")
+    return "\n".join(shown), "\n".join(lines)
+
+
 def build_status_tooltip(data: dict) -> str:
     """Full list of imaginary frequencies for the status label tooltip, or '' when none."""
     freqs = [f.get("freq", 0.0) for f in data.get("frequencies") or []]
@@ -426,6 +439,16 @@ class MoldenAnalyzerDialog(QDialog):
         self.lbl_status = QLabel("")
         self.lbl_status.setWordWrap(True)
         file_info_layout.addWidget(self.lbl_status)
+
+        self.lbl_warnings = QLabel("")
+        self.lbl_warnings.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_warnings.setWordWrap(True)
+        self.lbl_warnings.setStyleSheet(
+            "color: #b45309; font-size: 9pt; background: transparent; "
+            "border: none; padding: 0;"
+        )
+        self.lbl_warnings.setVisible(False)
+        file_info_layout.addWidget(self.lbl_warnings)
 
         # Updated Time Label
         self.lbl_updated = QLabel("Updated: ---")
@@ -889,6 +912,13 @@ class MoldenAnalyzerDialog(QDialog):
                 f"color: {colour}; font-size: 9pt; font-weight: bold; "
                 "background: transparent; border: none; padding: 0;"
             )
+
+        if getattr(self, "lbl_warnings", None) is not None:
+            data = self.parser.data if self.file_path and self.parser else {}
+            text, full = warning_texts(data.get("warnings") or [])
+            self.lbl_warnings.setText(text)
+            self.lbl_warnings.setToolTip(full)
+            self.lbl_warnings.setVisible(bool(text))
 
     def reload_file(self):
         """Re-parse and refresh the view from the currently loaded file's path."""
