@@ -232,9 +232,27 @@ class TestGraphInteraction(_TrajCase):
         dlg.slider.setValue.assert_not_called()
 
 
+def mock_tooltip(case, module):
+    """Replace the drawing side of the tooltip, for a dialog with a mock canvas."""
+
+    def under(_axes, scatter, event):
+        found, details = scatter.contains(event)
+        return details["ind"][0] if found else None
+
+    def place(annotation, _xy, text):
+        annotation.set_text(text)
+        annotation.set_visible(True)
+
+    for name, fake in (("point_under_mouse", under), ("place_tooltip", place)):
+        patcher = patch.object(module, name, fake)
+        patcher.start()
+        case.addCleanup(patcher.stop)
+
+
 class TestHoverTooltip(_TrajCase):
     def setUp(self):
         super().setUp()
+        mock_tooltip(self, TR)
         self.dlg = self._make(_full_steps())
         self.dlg.annot = MagicMock()
         self.dlg.annot.get_visible.return_value = False
@@ -242,11 +260,9 @@ class TestHoverTooltip(_TrajCase):
         self.scatter.get_offsets.return_value = [(0, -100.0), (1, -100.5)]
         self.dlg.scatter = self.scatter
 
-    def _hover(self, over_point=True, index=1, inaxes=True):
+    def _hover(self, over_point=True, index=1):
         self.scatter.contains.return_value = (over_point, {"ind": [index]})
-        event = MagicMock()
-        event.inaxes = self.dlg.canvas.axes if inaxes else None
-        self.dlg.on_hover(event)
+        self.dlg.on_hover(MagicMock())
 
     def test_hovering_a_point_shows_the_tooltip(self):
         self._hover()
@@ -272,9 +288,10 @@ class TestHoverTooltip(_TrajCase):
         self._hover(index=99)
         self.dlg.annot.set_text.assert_not_called()
 
-    def test_hovering_outside_the_axes_does_nothing(self):
-        self._hover(inaxes=False)
-        self.dlg.annot.set_text.assert_not_called()
+    def test_leaving_the_graph_hides_the_tooltip(self):
+        self.dlg.annot.get_visible.return_value = True
+        self.dlg.hide_tooltip(MagicMock())
+        self.dlg.annot.set_visible.assert_called_once_with(False)
 
     def test_hovering_without_a_plot_does_nothing(self):
         self.dlg.scatter = None
@@ -289,9 +306,7 @@ class TestHoverTooltip(_TrajCase):
         scatter.get_offsets.return_value = [(0, -100.0), (1, -100.5)]
         scatter.contains.return_value = (True, {"ind": [1]})
         dlg.scatter = scatter
-        event = MagicMock()
-        event.inaxes = dlg.canvas.axes
-        dlg.on_hover(event)
+        dlg.on_hover(MagicMock())
         self.assertIn("Coord:", dlg.annot.set_text.call_args.args[0])
 
 

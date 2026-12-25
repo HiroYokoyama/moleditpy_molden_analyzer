@@ -117,13 +117,14 @@ class TestGeometryStepsWithoutEnergies(unittest.TestCase):
     def test_hover_on_a_step_without_energy_says_so(self):
         dlg = self._dialog(GEOMETRIES_ONLY)
         dlg.scatter = MagicMock()
-        dlg.scatter.contains.return_value = (True, {"ind": [1]})
         dlg.scatter.get_offsets.return_value = [(0.0, 0.0), (1.0, 0.0)]
         dlg.annot = MagicMock()
-        event = MagicMock()
-        event.inaxes = dlg.canvas.axes
-        dlg.on_hover(event)
-        self.assertIn("energy not recorded", dlg.annot.set_text.call_args[0][0])
+        with (
+            patch.object(T, "point_under_mouse", return_value=1),
+            patch.object(T, "place_tooltip") as place,
+        ):
+            dlg.on_hover(MagicMock())
+        self.assertIn("energy not recorded", place.call_args[0][2])
 
 
 if __name__ == "__main__":
