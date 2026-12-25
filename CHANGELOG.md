@@ -3,6 +3,18 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.2.4 — 2026-12-25
+
+### Wrong results
+
+- **MO cubes** (1.2.3 and earlier): values below 1e-99 ran into the next column, so the cube of a large molecule could not be read, and the orbital shown before stayed in the view under the new name. Such values are now written as 0, and a cube that cannot be read clears the view and is reported (#45).
+- An orbital of an earlier file could be drawn after its new calculation was cancelled (#46).
+
+### Fixed
+
+- Frequency window: without dipole derivatives, drawing the vectors and saving the settings failed (#44).
+- File > New with the trajectory window open brought the old molecule back (#47).
+
 ## 1.2.3 — 2026-12-25
 
 - Trajectory window: the box shown for the point under the mouse was cut off at the right

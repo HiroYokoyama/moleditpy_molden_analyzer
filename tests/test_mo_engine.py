@@ -12,6 +12,7 @@ import math
 import os
 import re
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import MagicMock
@@ -567,6 +568,29 @@ class TestSphericalShellNormalization(unittest.TestCase):
         pts = np.array([[0.7, 0.7, 0.7], [-0.7, 0.7, 0.7]])
         v = eng.evaluate_mo_on_grid(0, pts, c)
         self.assertAlmostEqual(v[0], -v[1], places=10)
+
+
+class TestCubeColumns(unittest.TestCase):
+    """Six numbers a line, also for values far below any isovalue."""
+
+    def test_three_digit_exponents_do_not_run_together(self):
+        values = [0.5, -1.67619e-132, -3.37552e-128, 2.0e-100, -9.9e-99, -0.25, -1e-300]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "mo.cube")
+            CubeWriter.write(
+                path,
+                [],
+                np.empty((0, 3)),
+                np.zeros(3),
+                np.eye(3),
+                np.array(values).reshape(1, 1, 7),
+            )
+            with open(path, encoding="utf-8") as handle:
+                lines = handle.read().splitlines()[6:]
+        read = [float(v) for line in lines for v in line.split()]
+        self.assertEqual(len(read), 7)
+        self.assertEqual(read, [0.5, 0.0, 0.0, 0.0, -9.9e-99, -0.25, 0.0])
+
 
 
 if __name__ == "__main__":

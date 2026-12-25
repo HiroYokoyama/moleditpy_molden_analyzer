@@ -526,6 +526,21 @@ class TestGifExport(_TrajCase):
         self.assertFalse(self.dlg._gif_saving)
 
 
+class TestCloseOnNewDocument(_TrajCase):
+    def _close(self, molecule):
+        self.dlg.gl_widget = MagicMock(current_mol=molecule)
+        with patch.object(self.dlg, "update_structure") as update:
+            self.dlg.closeEvent(MagicMock())
+        return update
+
+    def test_an_emptied_host_stays_empty(self):
+        self._close(None).assert_not_called()
+
+    def test_an_ordinary_close_redraws_the_step(self):
+        self._close(MagicMock()).assert_called_once()
+
+
+
 if __name__ == "__main__":
     unittest.main()
 

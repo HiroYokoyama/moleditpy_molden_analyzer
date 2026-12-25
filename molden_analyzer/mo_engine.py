@@ -217,7 +217,9 @@ class CubeWriter:
                     f"{z_no:5d} {float(z_no):12.6f} {coords_bohr[i][0]:12.6f} {coords_bohr[i][1]:12.6f} {coords_bohr[i][2]:12.6f}\n"
                 )
 
-            vals = data.ravel()
+            # A negative value with a three-digit exponent fills all 13 columns
+            # and would run into the one before it.
+            vals = np.where(np.abs(data) < 1e-99, 0.0, data).ravel()
             n_vals = len(vals)
             n6 = (n_vals // 6) * 6
             lst = vals.tolist()

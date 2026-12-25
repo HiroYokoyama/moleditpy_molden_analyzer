@@ -140,7 +140,8 @@ class MODialog(QDialog):
         self.mos = mo_data
         self.parent_dlg = parent
         self._is_closing = False
-        self.last_cube_path = None
+        self.last_cube_path = None  # the cube on screen; set by show_cube only
+        self._unreadable_cubes = set()  # calculated again when next asked for
         self.generation_queue = []  # Init queue
         self.generation_force = False  # Overwrite cached cubes for this batch
         self.generation_silent = False  # Batch generates files without redrawing
@@ -183,7 +184,9 @@ class MODialog(QDialog):
         """Whether *path* is a cube computed from the loaded file."""
         # The cube name comes from the file name, so a rerun job that overwrites
         # its Molden file would otherwise show the previous run's orbitals.
-        return cube_is_current(path, getattr(self.parent_dlg, "parser", None))
+        return path not in self._unreadable_cubes and cube_is_current(
+            path, getattr(self.parent_dlg, "parser", None)
+        )
 
     def setup_ui(self):
         """Build the orbital tree, visualization controls and action buttons."""
@@ -1188,8 +1191,6 @@ class MODialog(QDialog):
             if self._is_cube_cached(out_path):
                 self._highlight_mo_item(key)
                 last_cached_path = out_path
-                if not getattr(self, "generation_silent", False):
-                    self.last_cube_path = out_path
             else:
                 pending.append((key, display_id, engine, dense_vec, out_path))
 
@@ -1200,14 +1201,9 @@ class MODialog(QDialog):
 
         if len(pending) == 1:
             key, display_id, engine, dense_vec, out_path = pending[0]
-            if not getattr(self, "generation_silent", False):
-                self.last_cube_path = out_path
             return self._start_single_worker(
                 key, display_id, engine, dense_vec, out_path
             )
-
-        if not getattr(self, "generation_silent", False):
-            self.last_cube_path = pending[-1][4]
 
         self._ensure_progress_dialog(f"Generating {len(pending)} orbitals...")
 
@@ -1273,11 +1269,6 @@ class MODialog(QDialog):
             return False
 
         display_id, engine, dense_vec, out_path = prepared
-
-        # A silent batch must not steal what the main view is showing: an
-        # update_vis_only() afterwards would redraw somebody else's orbital.
-        if not getattr(self, "generation_silent", False):
-            self.last_cube_path = out_path
 
         if self._is_cube_cached(out_path):
             self._display_cube(out_path)
@@ -1537,6 +1528,18 @@ class MODialog(QDialog):
             )
             mw.plotter.render()
             self.last_cube_path = path
+            self._unreadable_cubes.discard(path)
+        else:
+            # The orbital shown before must not pass for this one.
+            vis.clear()
+            self.last_cube_path = None
+            self._unreadable_cubes.add(path)
+            QMessageBox.warning(
+                self,
+                "Visualizer Error",
+                f"The cube file could not be read:\n{path}\n\n"
+                "Visualize the orbital again to recalculate it.",
+            )
 
     def reject(self):
         """Route Esc through close() so closeEvent cleanup always runs."""

@@ -211,5 +211,50 @@ class TestMoDiagram(_MOCase):
             self.dlg.show_mo_diagram()  # must not raise
 
 
+class TestUnreadableCube(_MOCase):
+    def _show(self, path, readable):
+        with (
+            patch.object(M, "CubeVisualizer") as vis_cls,
+            patch.object(M.QMessageBox, "warning") as warn,
+        ):
+            vis_cls.return_value.load_file.return_value = readable
+            self.dlg.show_cube(path)
+        return vis_cls.return_value, warn
+
+    def test_the_orbital_shown_before_goes_and_the_user_is_told(self):
+        self._show(self._cube("job_MO_1.cube"), True)
+        vis, warn = self._show(self._cube("job_MO_2.cube"), False)
+        vis.clear.assert_called_once_with()
+        warn.assert_called_once()
+        self.assertIsNone(self.dlg.last_cube_path)
+
+    def test_it_is_not_reused_until_it_could_be_read(self):
+        path = self._cube()
+        with patch.object(M, "cube_is_current", return_value=True):
+            self.assertTrue(self.dlg._has_current_cube(path))
+            self._show(path, False)
+            self.assertFalse(self.dlg._has_current_cube(path))
+            self._show(path, True)
+            self.assertTrue(self.dlg._has_current_cube(path))
+
+
+class TestCancelledGeneration(_MOCase):
+    def test_an_earlier_jobs_cube_is_not_drawn(self):
+        """The file exists, but the calculation that would replace it was cancelled."""
+        path = self._cube()
+        with (
+            patch.object(
+                self.dlg, "_prepare_mo_task", return_value=("1", MagicMock(), [], path)
+            ),
+            patch.object(self.dlg, "_is_cube_cached", return_value=False),
+            patch.object(self.dlg, "_start_single_worker", return_value=True),
+            patch.object(self.dlg, "show_cube") as show,
+        ):
+            self.dlg._generate_single_mo("1")
+            self.dlg.update_vis_only()
+        show.assert_not_called()
+
+
+
 if __name__ == "__main__":
     unittest.main()
