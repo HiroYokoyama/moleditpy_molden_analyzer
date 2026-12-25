@@ -639,7 +639,8 @@ class FrequencyDialog(QDialog):
         vec_layout.addStretch()
         self.vec_tabs.addTab(mode_tab, "Mode Vectors")
 
-        dipole_tab = QWidget()
+        # Kept, or Qt deletes its controls when the tab is not added below.
+        self._dipole_tab = dipole_tab = QWidget()
         dip_layout = QVBoxLayout(dipole_tab)
 
         dip_top_row = QHBoxLayout()

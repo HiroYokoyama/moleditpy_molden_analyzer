@@ -364,7 +364,7 @@ class TestSilentGeneration(_CompareCase):
         path = self._write_cube("1")
         self.dlg.generation_queue = ["1"]
         self.dlg.process_generation_queue()
-        self.assertEqual(self.dlg.last_cube_path, path)
+        self.assertEqual(self.shown, [path])
 
     def test_forcing_is_honoured_by_a_silent_batch(self):
         self._write_cube("1")

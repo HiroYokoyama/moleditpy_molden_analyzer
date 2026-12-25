@@ -1325,7 +1325,9 @@ class TrajectoryResultDialog(QDialog):
         self.is_playing = False  # ensure bond orders run in update_structure below
         # Re-render current step so main window gets accurate bond types on close
         idx = self.slider.value() if hasattr(self, "slider") else 0
-        if self.steps and 0 <= idx < len(self.steps):
+        # File > New has emptied the host already: the old molecule stays out.
+        emptied = getattr(self.gl_widget, "current_mol", False) is None
+        if not emptied and self.steps and 0 <= idx < len(self.steps):
             step = self.steps[idx]
             if step.get("atoms"):
                 self.update_structure(step["atoms"], step["coords"])
