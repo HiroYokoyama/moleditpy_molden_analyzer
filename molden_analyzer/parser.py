@@ -180,6 +180,8 @@ class MoldenParser:
             "atoms": [],
             "coords": [],
             "atomic_numbers": [],
+            # Without the electrons of a core potential, where the file says so.
+            "nuclear_charges": [],
             # A Molden file records neither the charge nor the multiplicity,
             # and neither is estimated from the occupations: both stay None
             # (not recorded) so nothing downstream treats a guess as data.
@@ -312,7 +314,7 @@ class MoldenParser:
 
     def parse_atoms(self):
         """[Atoms] (Angs or AU), falling back to [FR-COORD] for vibration-only files."""
-        atoms, coords, zs = [], [], []
+        atoms, coords, zs, charges = [], [], [], []
         if "ATOMS" in self.sections:
             # The spec writes the unit in parentheses, "[Atoms] (AU)" or
             # "[Atoms] (Angs)" (PySCF and Psi4 do exactly that); writers
@@ -331,6 +333,7 @@ class MoldenParser:
                 except ValueError:
                     logging.warning("Molden: unreadable [Atoms] row %r", line)
                     continue
+                charges.append(float(z))  # the effective one from PySCF
                 z = _ecp_corrected_z(parts[0], z)
                 # Z = 0 is a ghost atom, whatever its label (Psi4 writes "HE 1 0").
                 atoms.append("X" if z == 0 else _element_symbol(parts[0], z))
@@ -339,6 +342,19 @@ class MoldenParser:
         if not atoms:
             atoms, coords = self._read_fr_coord()
             zs = [_SYMBOL_TO_Z.get(a.upper(), 0) for a in atoms]
+            charges = [float(z) for z in zs]
+        # orca_2mkl keeps Z in [Atoms] and lists "I 2 25" here for a core potential.
+        for line in self._body("PSEUDO"):
+            parts = line.split()
+            try:
+                index, charge = int(parts[1]) - 1, _to_float(parts[2])
+            except (IndexError, ValueError):
+                if parts:
+                    logging.warning("Molden: unreadable [Pseudo] row %r", line)
+                continue
+            if 0 <= index < len(charges):
+                charges[index] = charge
+        self.data["nuclear_charges"] = charges
         self.data["atoms"] = atoms
         self.data["coords"] = coords
         self.data["atomic_numbers"] = zs

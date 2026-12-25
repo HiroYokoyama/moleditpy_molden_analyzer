@@ -51,6 +51,11 @@ SCF, thermal, NBO) was removed, and `parser.py` is a new Molden reader.
   normalized. `mo_analysis.py` rescales the coefficients with it, once per
   file; `mo_engine.py` itself stays identical to its siblings. See
   `docs/MO_CALCULATION.md`.
+- `density_analysis.py` — the Density / ESP window, with `density.py`, `esp.py`
+  and `esp_view.py`. `density.py` and `esp.py` are the copies of the ORCA,
+  Gaussian and GAMESS analyzers; what is specific to Molden files (occupations,
+  effective nuclear charges, core potentials the file does not mention) is in
+  `density_source.py`.
 - `cli.py` / `__main__.py` — the headless command line behind
   `moleditpy -r molden_analyzer parse|xyz FILE`; no QApplication is created.
 - `settings.py` — the shared read-merge-atomic-write for the single

@@ -3,6 +3,16 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.3.0 — 2026-12-26
+
+- New **Density / ESP** window, beside **MO Analysis**: the electron density, the spin
+  density (files with alpha and beta orbitals), and the electrostatic potential colored
+  on a density isosurface, computed from the occupied orbitals in the file. They agree
+  with Gaussian's `cubegen` at every grid point tested.
+- Core potentials: the effective nuclear charges are read from `[Pseudo]` (`orca_2mkl`)
+  or `[Atoms]` (PySCF). When the core electrons are missing and the file does not say
+  how many, the potential is refused with a message; the density can still be drawn.
+
 ## 1.2.4 — 2026-12-25
 
 ### Wrong results
