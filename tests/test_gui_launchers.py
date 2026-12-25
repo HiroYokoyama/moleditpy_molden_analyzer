@@ -24,6 +24,12 @@ G = gui_harness.load_isolated("gui")
 LAUNCHERS = [
     ("show_mo_analyzer", "MODialog", "mo_dlg", {"mo_coeffs": {"0": {"energy": -1.0}}}),
     (
+        "show_density",
+        "DensityDialog",
+        "density_dlg",
+        {"mo_coeffs": {"0": {"energy": -1.0}}},
+    ),
+    (
         "show_freq",
         "FrequencyDialog",
         "freq_dlg",
@@ -125,6 +131,7 @@ class TestLaunchers(_LauncherCase):
 class TestTeardown(_LauncherCase):
     ATTRS = [
         "mo_dlg",
+        "density_dlg",
         "freq_dlg",
         "traj_dlg",
     ]

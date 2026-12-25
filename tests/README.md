@@ -78,6 +78,10 @@ The cube directories (`<name>_cubes/`) let `test_mo_cube_reference.py`
 compare the plugin's own MO evaluation against ORCA's numbers orbital by
 orbital, instead of against the plugin's own output.
 
+`tests/sample_outputs/density_reference/` holds Molden files converted from Gaussian 16
+checkpoints and the densities and potentials that `cubegen` wrote for them; see
+`test_density_reference.py`.
+
 The files are small test fixtures generated for this project and are
 redistributable under the repository licence.
 

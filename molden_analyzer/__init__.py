@@ -1,11 +1,12 @@
 """Plugin entry points and metadata for the Molden Analyzer plugin."""
 
 PLUGIN_NAME = "Molden Analyzer"
-PLUGIN_VERSION = "1.2.4"
+PLUGIN_VERSION = "1.3.0"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Analyzer for Molden files (.molden, .molden.input, .mold) from ORCA, "
-    "Psi4, PySCF, Molpro, xtb and others. Draws molecular orbitals, animates "
+    "Psi4, PySCF, Molpro, xtb and others. Draws molecular orbitals, the electron "
+    "density and the electrostatic potential (ESP), animates "
     "vibrational modes and steps through optimization geometries."
 )
 PLUGIN_TAGS = ["Analysis", "DFT", "File"]

@@ -142,6 +142,7 @@ class TestButtonStates(_GuiCase):
         dlg = self._with()
         for btn in (
             dlg.btn_mo,
+            dlg.btn_density,
             dlg.btn_freq,
             dlg.btn_traj,
         ):
@@ -150,10 +151,12 @@ class TestButtonStates(_GuiCase):
     def test_mo_coefficients_enable_the_orbital_view(self):
         dlg = self._with(mo_coeffs={"0": {"energy": -1.0}})
         self.assertTrue(dlg.btn_mo.isEnabled())
+        self.assertTrue(dlg.btn_density.isEnabled())
 
     def test_orbital_energies_alone_enable_the_orbital_view(self):
         dlg = self._with(orbital_energies=[-1.0, -0.5])
         self.assertTrue(dlg.btn_mo.isEnabled())
+        self.assertFalse(dlg.btn_density.isEnabled())  # it needs the coefficients
 
     def test_energies_without_coefficients_explain_the_limitation(self):
         dlg = self._with(orbital_energies=[-1.0])

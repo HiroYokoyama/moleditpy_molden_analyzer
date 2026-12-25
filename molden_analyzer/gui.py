@@ -118,6 +118,7 @@ except ImportError:
     Point3D = None
 
 # Imported Modules for Analysis
+from .density_analysis import DensityDialog  # noqa: E402
 from .mo_analysis import MODialog  # noqa: E402
 from .freq_analysis import FrequencyDialog  # noqa: E402
 from .traj_analysis import TrajectoryResultDialog  # noqa: E402
@@ -380,6 +381,7 @@ class MoldenAnalyzerDialog(QDialog):
         analysis_menu = menu_bar.addMenu("&Analysis")
         analysis_items = [
             ("MO Analysis", self.show_mo_analyzer),
+            ("Electron Density / ESP", self.show_density),
             ("Frequencies", self.show_freq),
             ("Geometry Steps", self.show_trajectory),
         ]
@@ -595,19 +597,26 @@ class MoldenAnalyzerDialog(QDialog):
         self.btn_mo.clicked.connect(self.show_mo_analyzer)
         grid.addWidget(self.btn_mo, 0, 0)
 
+        self.btn_density = QPushButton("Density / ESP")
+        self.btn_density.setIcon(self.get_icon("icon_density.svg"))
+        self.btn_density.setIconSize(icon_size)
+        self.btn_density.setStyleSheet(button_style)
+        self.btn_density.clicked.connect(self.show_density)
+        grid.addWidget(self.btn_density, 0, 1)
+
         self.btn_freq = QPushButton("Frequencies")
         self.btn_freq.setIcon(self.get_icon("icon_freq.svg"))
         self.btn_freq.setIconSize(icon_size)
         self.btn_freq.setStyleSheet(button_style)
         self.btn_freq.clicked.connect(self.show_freq)
-        grid.addWidget(self.btn_freq, 0, 1)
+        grid.addWidget(self.btn_freq, 1, 0)
 
         self.btn_traj = QPushButton("Geometry Steps")
         self.btn_traj.setIcon(self.get_icon("icon_traj.svg"))
         self.btn_traj.setIconSize(icon_size)
         self.btn_traj.setStyleSheet(button_style)
         self.btn_traj.clicked.connect(self.show_trajectory)
-        grid.addWidget(self.btn_traj, 1, 0)
+        grid.addWidget(self.btn_traj, 1, 1)
 
         layout.addStretch()
 
@@ -751,7 +760,7 @@ class MoldenAnalyzerDialog(QDialog):
 
     def close_all_sub_dialogs(self):
         """Close all tracked analysis dialogs to prevent orphaned windows."""
-        dialog_attrs = ["mo_dlg", "freq_dlg", "traj_dlg"]
+        dialog_attrs = ["mo_dlg", "density_dlg", "freq_dlg", "traj_dlg"]
         for attr in dialog_attrs:
             if getattr(self, attr, None) is not None:
                 dlg = getattr(self, attr)
@@ -966,6 +975,9 @@ class MoldenAnalyzerDialog(QDialog):
             tooltip = "Orbital energies available (no coefficients for visualization)"
         self.btn_mo.setToolTip(tooltip)
 
+        self.btn_density.setEnabled(bool(mo_coeffs))
+        self.btn_density.setToolTip("" if mo_coeffs else "No orbital coefficients found")
+
         freqs = data.get("frequencies", [])
         has_freq = bool(freqs and len(freqs) > 0)
         self.btn_freq.setEnabled(has_freq)
@@ -1094,6 +1106,21 @@ class MoldenAnalyzerDialog(QDialog):
 
         self.mo_dlg = MODialog(self, data_to_show)
         self.mo_dlg.show()
+
+    def show_density(self):
+        """Open the electron density, spin density and electrostatic potential."""
+        if not self.parser.data.get("mo_coeffs"):
+            QMessageBox.warning(
+                self,
+                "Electron Density / ESP",
+                "This file has no orbital coefficients.",
+            )
+            return
+        if getattr(self, "density_dlg", None) is not None:
+            self.density_dlg.close()  # saves its settings, which the new one reads
+        self.load_structure_3d()
+        self.density_dlg = DensityDialog(self)
+        self.density_dlg.show()
 
     def show_freq(self):
         """Open the Frequency dialog on the parsed vibrational modes."""
