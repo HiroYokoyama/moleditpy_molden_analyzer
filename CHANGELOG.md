@@ -3,6 +3,12 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.2.3 — 2026-12-25
+
+- Trajectory window: the box shown for the point under the mouse was cut off at the right
+  and top edges of the graph. It now opens on the side where it fits.
+- The box stayed open after the mouse had left the graph.
+
 ## 1.2.2 — 2026-12-23
 
 - **Wrong results** (up to 1.2.1): the word "orca" anywhere in the title of a file from another program turned the signs of its f, g, h and i functions (m = 3 and 4), which distorted the orbitals. Only `orca_2mkl`'s own title counts now, and the signs are also checked against the orbital norms and corrected. Redo orbital pictures of such files.
