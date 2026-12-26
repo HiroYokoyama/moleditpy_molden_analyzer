@@ -26,7 +26,7 @@ python run_tests.py -p pytest_cov --cov=molden_analyzer --cov-report=term-missin
 
 ### Python version
 
-CI runs 3.9–3.13. Keep the source 3.9-compatible; treat CI as
+CI runs 3.9–3.13 and 3.15. Keep the source 3.9-compatible; treat CI as
 authoritative.
 
 ## How the suite is organised
@@ -102,7 +102,7 @@ the repos are siblings:
 
 | Job | Python | Main app | Tests |
 |---|---|---|---|
-| `test` | 3.9–3.13 | Cloned with `\|\| true` | Full suite with coverage; real-context tests run if the clone succeeded |
+| `test` | 3.9–3.13, 3.15 | Cloned (hard failure if the clone fails) | Full suite with coverage; real-context tests included |
 | `test-integration` | 3.11 | Cloned (hard failure if the clone fails) | `test_plugin_integration.py` + `test_api.py` including the real-context tier |
 
 ## Adding tests

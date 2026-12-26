@@ -117,7 +117,7 @@ Changes to basis functions or conventions must be verified numerically, never by
 1. **Angular shape (`tests/test_mo_engine.py`)**: Every spherical component (`d` through `i`) is compared against `scipy.special.sph_harm_y` on random unit vectors (cosine similarity = `1.000000`).
 2. **Exact normalization (`tests/test_mo_engine.py`, `tests/test_port_molden.py`)**: Quadrature check plus closed-form `_angular_overlap` check to `1e-12`.
 3. **Closed-form nodal cones (`tests/test_mo_engine.py`)**: `f(z^3)` at `39.23°` and `g(z^4)` at `30.56°` and `70.12°`.
-4. **Convention detection & analytic `C^T S C = I` (`tests/test_bugfix_molden_mo.py`, `tests/test_mo_reference_molden*.py`)**:
+4. **Convention detection & analytic `C^T S C = I` (`tests/test_regression_mo.py`, `tests/test_mo_reference_molden*.py`)**:
 
 | Job | Writer & basis | AOs | `max \|C^T S C - I\|` | Tested cubes | rel. L2 vs cube | Cosine similarity |
 |---|---|---|---|---|---|---|
