@@ -32,6 +32,8 @@
   border-radius: 0;
   box-shadow: none;
 }
+/* Images with a percentage width share a row. */
+.plugin-docs .page-content img[width$="%"] { display: inline-block; vertical-align: top; margin: 0; }
 .plugin-docs .page-content table { width: 100%; table-layout: auto; }
 .plugin-docs .page-content pre { overflow-wrap: normal; }
 .plugin-docs .page-content h4 { margin-top: 1.75rem; margin-bottom: .75rem; }
