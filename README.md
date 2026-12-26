@@ -17,9 +17,12 @@ PySCF, Molpro, xtb, Turbomole and others.
 
 ![Molden Analyzer panel with an ORCA-written formaldehyde Molden file loaded](img/main.png)
 
-| ![MO Analysis: orbital list for formaldehyde, def2-TZVP](img/mo.png) | ![Frequency analysis: normal modes with IR intensities](img/freq.png) |
+![MO Analysis: HOMO of formaldehyde, def2-TZVP, in the MoleditPy 3D view](img/mo.png)
+
+![Density / ESP: electrostatic potential of formaldehyde on a density isosurface](img/density.png)
+
+| ![Frequency analysis: normal modes with IR intensities](img/freq.png) | ![Geometry steps: energy profile across an optimization](img/opt.png) |
 |---|---|
-| ![Geometry steps: energy profile across an optimization](img/opt.png) | ![Density / ESP: electrostatic potential of formaldehyde on a density isosurface](img/density.png) |
 
 In MoleditPy the panel opens beside the 3D viewer, and the MO, density, frequency and
 geometry-step windows draw their orbitals, surfaces, mode arrows and structures into it.
