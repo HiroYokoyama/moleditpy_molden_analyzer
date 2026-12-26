@@ -31,7 +31,7 @@ follows: orbitals as isosurfaces, modes as arrows and animation, steps as geomet
 **Main window**: a button for each analysis, enabled when the file holds the data.
 The **Analysis** menu has the same.
 
-![MoleditPy with the Molden Analyzer and its Analysis menu open on a formaldehyde file](img/main.png)
+![MoleditPy with the Molden Analyzer open on a formaldehyde file](img/main.png)
 
 | Molecular orbitals | Frequencies |
 |---|---|

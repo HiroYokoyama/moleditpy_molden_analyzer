@@ -3,6 +3,11 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.3.1 — 2026-12-26
+
+- **Geometry Steps** comes before **Frequencies** in the main window and the **Analysis**
+  menu: the order of a calculation, as in the other result analyzers.
+
 ## 1.3.0 — 2026-12-26
 
 - New **Density / ESP** window, beside **MO Analysis**: the electron density, the spin

@@ -382,8 +382,8 @@ class MoldenAnalyzerDialog(QDialog):
         analysis_items = [
             ("MO Analysis", self.show_mo_analyzer),
             ("Electron Density / ESP", self.show_density),
-            ("Frequencies", self.show_freq),
             ("Geometry Steps", self.show_trajectory),
+            ("Frequencies", self.show_freq),
         ]
         for label, slot in analysis_items:
             if label is None:
@@ -604,19 +604,19 @@ class MoldenAnalyzerDialog(QDialog):
         self.btn_density.clicked.connect(self.show_density)
         grid.addWidget(self.btn_density, 0, 1)
 
-        self.btn_freq = QPushButton("Frequencies")
-        self.btn_freq.setIcon(self.get_icon("icon_freq.svg"))
-        self.btn_freq.setIconSize(icon_size)
-        self.btn_freq.setStyleSheet(button_style)
-        self.btn_freq.clicked.connect(self.show_freq)
-        grid.addWidget(self.btn_freq, 1, 0)
-
         self.btn_traj = QPushButton("Geometry Steps")
         self.btn_traj.setIcon(self.get_icon("icon_traj.svg"))
         self.btn_traj.setIconSize(icon_size)
         self.btn_traj.setStyleSheet(button_style)
         self.btn_traj.clicked.connect(self.show_trajectory)
-        grid.addWidget(self.btn_traj, 1, 1)
+        grid.addWidget(self.btn_traj, 1, 0)
+
+        self.btn_freq = QPushButton("Frequencies")
+        self.btn_freq.setIcon(self.get_icon("icon_freq.svg"))
+        self.btn_freq.setIconSize(icon_size)
+        self.btn_freq.setStyleSheet(button_style)
+        self.btn_freq.clicked.connect(self.show_freq)
+        grid.addWidget(self.btn_freq, 1, 1)
 
         layout.addStretch()
 
