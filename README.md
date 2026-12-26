@@ -124,6 +124,14 @@ Run the test suite with `python run_tests.py`, which forwards any pytest argumen
 See [tests/README.md](tests/README.md) for how it is organised and
 [docs/MO_CALCULATION.md](docs/MO_CALCULATION.md) for how orbitals are evaluated.
 
+## Other result analyzers
+
+- [ORCA Result Analyzer](../../../moleditpy_orca_result_analyzer_plugin/): ORCA output
+- [Gaussian Result Analyzer](../../../moleditpy_gaussian_result_analyzer/): Gaussian output and formatted checkpoints
+- [GAMESS Result Analyzer](../../../moleditpy_gamess_result_analyzer/): GAMESS (US) output
+- [Quantum ESPRESSO Result Analyzer](../../../moleditpy_quantum_espresso_result_analyzer/): `pw.x` output and the files of the post-processing programs
+- [VASP Result Analyzer](../../../moleditpy_vasp_result_analyzer/): `vasprun.xml`
+
 ## License
 
 LGPL-3.0-or-later. See [LICENSE](LICENSE), [COPYING](COPYING) and [LICENSING.md](LICENSING.md).
