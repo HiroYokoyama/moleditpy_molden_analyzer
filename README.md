@@ -22,8 +22,8 @@ PySCF, Molpro, xtb, Turbomole and others.
 ![Density / ESP: electrostatic potential of formaldehyde on a density isosurface](img/density.png)
 
 <p>
-  <img src="img/freq.png" width="36%" alt="Frequency analysis: normal modes with IR intensities">
-  <img src="img/opt.png" width="62%" alt="Geometry steps: energy profile across an optimization">
+  <img src="img/freq.png" width="36%" style="display: inline-block; vertical-align: top; margin: 0;" alt="Frequency analysis: normal modes with IR intensities">
+  <img src="img/opt.png" width="62%" style="display: inline-block; vertical-align: top; margin: 0;" alt="Geometry steps: energy profile across an optimization">
 </p>
 
 In MoleditPy the panel opens beside the 3D viewer, and the MO, density, frequency and
