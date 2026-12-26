@@ -107,8 +107,9 @@ moleditpy -r molden_analyzer xyz file.molden --all      # every geometry step
 
 ## Installation
 
-Install it through the MoleditPy Plugin Installer, or unpack the release zip into
-your plugins folder.
+Install it through the MoleditPy Plugin Installer, or download it from the
+[MoleditPy Plugin Explorer](https://hiroyokoyama.github.io/moleditpy-plugins/explorer/?n=Molden+Analyzer)
+and unpack the zip into your plugins folder.
 
 Open a Molden file with **File > Open**, by dropping it on the window, or from
 **Extensions > Molden Analyzer**.
