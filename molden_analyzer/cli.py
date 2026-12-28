@@ -192,6 +192,27 @@ def _build_parser():
         metavar="PATH",
         help="write to PATH instead of standard output",
     )
+
+    wfn = commands.add_parser(
+        "wfn",
+        help="export the wavefunction as AIMPAC (.wfn) or AIMAll (.wfx)",
+        description="Export the parsed basis set and occupied molecular orbitals "
+        "to an AIMPAC (.wfn) or AIMAll (.wfx) wavefunction file.",
+    )
+    wfn.add_argument("file", help=f"{PROGRAM} file")
+    wfn.add_argument(
+        "-f",
+        "--format",
+        choices=("wfx", "wfn"),
+        default=None,
+        help="output format (default: inferred from -o extension, otherwise wfx)",
+    )
+    wfn.add_argument(
+        "-o",
+        "--output",
+        metavar="PATH",
+        help="write to PATH instead of standard output",
+    )
     return parser
 
 
@@ -297,6 +318,52 @@ def _parse_command(args):
     return 0
 
 
+def _wfn_command(args):
+    data, status = _load(args.file)
+    if data is None:
+        return status
+    if not data.get("basis_set_shells") or not data.get("mo_coeffs"):
+        print(
+            "Error: basis set and MO coefficients are required for WFN/WFX export.",
+            file=sys.stderr,
+        )
+        return 1
+    fmt = args.format
+    if fmt is None and args.output:
+        ext = os.path.splitext(args.output)[1].lower()
+        fmt = "wfn" if ext == ".wfn" else "wfx"
+    fmt = fmt or "wfx"
+    try:
+        from .mo_engine import BasisSetEngine, UnsupportedBasisError
+        from .wfn_writer import (
+            WfnExportError,
+            build_engine_from_shells,
+            build_wavefunction_data,
+            format_wfn,
+            format_wfx,
+        )
+
+        engine = build_engine_from_shells(data["basis_set_shells"], BasisSetEngine)
+        wf = build_wavefunction_data(
+            engine,
+            data["coords"],
+            data["atoms"],
+            data["mo_coeffs"],
+            data.get("orbital_energies"),
+            canonical_fn=None,
+            coords_in_bohr=False,
+            title=os.path.basename(args.file),
+            total_energy=data.get("scf_energy") or 0.0,
+            nuclear_charges=data.get("nuclear_charges"),
+        )
+        text = format_wfn(wf) if fmt == "wfn" else format_wfx(wf)
+    except (WfnExportError, UnsupportedBasisError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    _write(args, text.rstrip("\n"))
+    return 0
+
+
 def main(argv=None):
     """Run the command line with *argv* (default sys.argv[1:]); return the status."""
     parser = _build_parser()
@@ -305,5 +372,7 @@ def main(argv=None):
         return _parse_command(args)
     if args.command == "xyz":
         return _xyz_command(args)
+    if args.command == "wfn":
+        return _wfn_command(args)
     parser.print_help()
     return 2

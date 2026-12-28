@@ -369,6 +369,10 @@ class MoldenAnalyzerDialog(QDialog):
         view_output_action.triggered.connect(self.open_output_file)
         file_menu.addAction(view_output_action)
 
+        export_wfn_action = QAction("Export &Wavefunction (WFN/WFX)...", self)
+        export_wfn_action.triggered.connect(self.export_wavefunction)
+        file_menu.addAction(export_wfn_action)
+
         file_menu.addSeparator()
 
         close_action = QAction("&Close", self)
@@ -945,6 +949,74 @@ class MoldenAnalyzerDialog(QDialog):
         else:
             QMessageBox.warning(
                 self, "Error", "No output file path available or file does not exist."
+            )
+
+    def export_wavefunction(self):
+        """Export the parsed wavefunction to an AIMPAC (.wfn) or AIMAll (.wfx) file."""
+        data = self.parser.data if getattr(self, "parser", None) else None
+        if not data or not data.get("basis_set_shells") or not data.get("mo_coeffs"):
+            QMessageBox.warning(
+                self,
+                "Wavefunction Unavailable",
+                "Basis set and molecular orbital coefficients are required to export "
+                "a WFN/WFX file.",
+            )
+            return
+
+        default_path = (
+            os.path.splitext(self.file_path)[0] + ".wfx"
+            if self.file_path
+            else "wavefunction.wfx"
+        )
+        save_path, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Export Wavefunction (WFN/WFX)",
+            default_path,
+            "WFX Wavefunction Files (*.wfx);;WFN Wavefunction Files (*.wfn)",
+        )
+        if not save_path:
+            return
+        if not os.path.splitext(save_path)[1]:
+            save_path += ".wfn" if "*.wfn" in selected_filter else ".wfx"
+
+        try:
+            from .mo_engine import BasisSetEngine, UnsupportedBasisError
+            from .wfn_writer import (
+                WfnExportError,
+                build_engine_from_shells,
+                build_wavefunction_data,
+                write_wavefunction,
+            )
+
+            engine = build_engine_from_shells(data["basis_set_shells"], BasisSetEngine)
+            title = (
+                os.path.basename(self.file_path)
+                if self.file_path
+                else "Molden Analyzer"
+            )
+            wf = build_wavefunction_data(
+                engine,
+                data["coords"],
+                data["atoms"],
+                data["mo_coeffs"],
+                data.get("orbital_energies"),
+                canonical_fn=None,
+                coords_in_bohr=False,
+                title=title,
+                total_energy=data.get("scf_energy") or 0.0,
+                nuclear_charges=data.get("nuclear_charges"),
+            )
+            write_wavefunction(save_path, wf)
+            QMessageBox.information(
+                self,
+                "Export Complete",
+                f"Wavefunction exported to:\n{save_path}",
+            )
+        except (WfnExportError, UnsupportedBasisError) as exc:
+            QMessageBox.warning(self, "Export Wavefunction", str(exc))
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            QMessageBox.critical(
+                self, "Export Error", f"Failed to export wavefunction:\n{exc}"
             )
 
     def open_directory(self):
