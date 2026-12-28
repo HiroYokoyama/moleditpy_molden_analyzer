@@ -333,16 +333,16 @@ def _wfn_command(args):
         ext = os.path.splitext(args.output)[1].lower()
         fmt = "wfn" if ext == ".wfn" else "wfx"
     fmt = fmt or "wfx"
-    try:
-        from .mo_engine import BasisSetEngine, UnsupportedBasisError
-        from .wfn_writer import (
-            WfnExportError,
-            build_engine_from_shells,
-            build_wavefunction_data,
-            format_wfn,
-            format_wfx,
-        )
+    from .mo_engine import BasisSetEngine, UnsupportedBasisError
+    from .wfn_writer import (
+        WfnExportError,
+        build_engine_from_shells,
+        build_wavefunction_data,
+        format_wfn,
+        format_wfx,
+    )
 
+    try:
         engine = build_engine_from_shells(data["basis_set_shells"], BasisSetEngine)
         wf = build_wavefunction_data(
             engine,
