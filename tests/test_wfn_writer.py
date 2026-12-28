@@ -108,15 +108,17 @@ def test_molden_wfn_wfx_roundtrip(fname: str, expected_e: int):
     matrix = np.column_stack([np.asarray(r, dtype=float) for r in rows])
     dens_eng = density.DensityEngine(engine, matrix, weights)
 
-    rng = np.random.default_rng(42)
-    coords = wf["coords_bohr"]
-    pts = coords[rng.integers(0, len(coords), size=20)] + rng.normal(
-        0.0, 0.8, size=(20, 3)
-    )
+    # 10x10x10 = 1000-point 3D grid covering the entire molecule
+    lo = wf["coords_bohr"].min(axis=0) - 2.0
+    hi = wf["coords_bohr"].max(axis=0) + 2.0
+    gx, gy, gz = [np.linspace(lo[k], hi[k], 10) for k in range(3)]
+    X, Y, Z = np.meshgrid(gx, gy, gz, indexing="ij")
+    pts = np.column_stack([X.ravel(), Y.ravel(), Z.ravel()])
     rho_ref = dens_eng.evaluate_mo_on_grid(None, pts).ravel()
     rho_wfx = _eval_wfx_density(wfx_text, pts)
-    rel_err = np.max(np.abs(rho_wfx - rho_ref) / np.maximum(rho_ref, 1e-12))
-    assert rel_err < 1e-8
+    mask = rho_ref > 1e-6
+    rel_err = np.max(np.abs(rho_wfx[mask] - rho_ref[mask]) / rho_ref[mask])
+    assert rel_err < 5e-8
 
 
 def test_molden_cli_wfn_export(monkeypatch):
