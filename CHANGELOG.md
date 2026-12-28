@@ -3,6 +3,11 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.4.0 — 2026-12-28
+
+- **File > Export Wavefunction (WFN/WFX)...**: export the parsed basis set and occupied molecular orbitals (s through g shells, closed-shell and open-shell) to AIMPAC `.wfn` or AIMAll `.wfx` files, defaulting to the open file's directory and base name.
+- **CLI `wfn` subcommand**: convert Molden files to `.wfx` or `.wfn` from the command line (`wfn <file> [-f wfx|wfn] [-o PATH]`).
+
 ## 1.3.1 — 2026-12-26
 
 - **Geometry Steps** comes before **Frequencies** in the main window and the **Analysis**
