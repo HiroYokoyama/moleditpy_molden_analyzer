@@ -3,6 +3,16 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.4.1 — 2026-12-30
+
+- **Density / ESP window**, fixes that the ESP Analyzer plugin already has:
+  - **Electrostatic potential**: it was evaluated slightly outside of the isosurface that the window names, the more so the larger the molecule or the coarser the grid: single points were up to 2 kcal/mol off for a small molecule with the default 60 points, and up to about 11 kcal/mol on a grid as coarse as that of a 20 Å molecule. The points of the surface are now moved onto the isosurface first. Potentials saved by earlier versions are computed again.
+  - A surface that does not fit in the grid was drawn cut open without a word. The potential is no longer computed on one, and the density pictures say so: increase the margin.
+  - The picture disappeared when MoleditPy drew the structure again, for example with another 3D style, and was drawn over another structure opened meanwhile. It now comes back, and is hidden while another structure is shown.
+  - Around the heaviest atoms with a core potential, a small shell of the density inside the atom remained at isovalues from about 0.025, and widened the color range.
+  - The potential around a single closed-shell atom, which is the same everywhere on the surface, was not drawn.
+  - A large molecule on a fine grid needs less memory for the potential.
+
 ## 1.4.0 — 2026-12-28
 
 - **File > Export Wavefunction (WFN/WFX)...**: export the parsed basis set and occupied molecular orbitals (s through g shells, closed-shell and open-shell) to AIMPAC `.wfn` or AIMAll `.wfx` files, defaulting to the open file's directory and base name.
