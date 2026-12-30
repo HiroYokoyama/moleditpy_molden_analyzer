@@ -15,6 +15,8 @@ import gui_harness
 
 A = gui_harness.load_isolated("density_analysis")
 E = gui_harness.load_isolated("esp")
+D = gui_harness.load_isolated("density")
+V = gui_harness.load_isolated("esp_view")
 
 
 def _data(**changes):
@@ -49,6 +51,30 @@ def _engine(exponent=0.8):
     )
 
 
+class _Molecule:
+    """What an RDKit molecule says about its atoms' positions."""
+
+    def __init__(self, coords):
+        self.coords = coords
+
+    def GetNumConformers(self):
+        return 1
+
+    def GetConformer(self):
+        return self
+
+    def GetPositions(self):
+        return np.array(self.coords, dtype=float)
+
+
+def _grid(values):
+    """A cubic grid of density *values*, x running fastest as in a structured grid."""
+    values = np.asarray(values, dtype=float)
+    return MagicMock(
+        dimensions=values.shape[::-1], point_data={"values": values.ravel()}
+    )
+
+
 class _Case(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -61,10 +87,13 @@ class _Case(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.CubeVisualizer.return_value.load_file.return_value = True
+        self.CubeVisualizer.return_value.current_grid = _grid(np.zeros((3, 3, 3)))
 
     def _dialog(self, **changes):
         host = MagicMock()
         host.parser.data = _data(**changes)
+        host.mw.current_mol = _Molecule(host.parser.data["coords"])
+        host.mw.plotter.actors = {}
         host.parser.filename = os.path.join(self.tmp, "job.molden")
         dialog = A.DensityDialog.__new__(A.DensityDialog)
         with patch.object(A.QDialog, "__init__", lambda self, *a: None):
@@ -137,6 +166,15 @@ class TestDrawing(_Case):
         self.assertIn("-31.4 to 12.6 kcal/mol", dialog.lbl_result.text())
         self.assertIn("occupations: 0", dialog.lbl_result.text())
 
+    def test_one_value_on_the_whole_surface_still_gets_a_range(self):
+        """The potential around a single closed-shell atom depends on r only."""
+        dialog = self._with_potential()
+        dialog.results[A.POTENTIAL]["values"] = np.array([0.00255, 0.00263])
+        dialog.fit_range()
+        low, high = self.draw_potential.call_args[0][3]
+        self.assertLess(low, 0.0026)
+        self.assertGreater(high, 0.0026)
+
     def test_reversed_range_is_refused(self):
         dialog = self._with_potential()
         self.draw_potential.reset_mock()
@@ -152,6 +190,11 @@ class TestDrawing(_Case):
         dialog.spin_iso.setValue(0.004)
         dialog._isovalue_entered()
         dialog._map_potential.assert_called_once_with("a.cube", (1, 2, 3), "abc")
+        # Not with orbitals of before and nuclei of after a reload.
+        dialog._coords[A.POTENTIAL] = np.array(dialog._data["coords"]) + 0.5
+        dialog.spin_iso.setValue(0.005)
+        dialog._isovalue_entered()
+        dialog._map_potential.assert_called_once()
 
     def test_changing_the_kind_clears_the_picture(self):
         dialog = self._with_potential()
@@ -230,6 +273,7 @@ class TestReuse(_Case):
             patch.object(dialog, "_run", side_effect=run),
         ):
             worker.return_value.values = np.array([-0.1, 0.1])
+            worker.return_value.points = np.ones((2, 3))
             button.clicked.emit()
         return texts
 
@@ -314,15 +358,20 @@ class TestReuse(_Case):
         dialog = self._dialog()
         path = os.path.join(self.tmp, "job_potential.npz")
         points, values = np.arange(6.0).reshape(2, 3), np.array([0.1, 0.2])
+        moved = points + 0.01
         self.assertIsNone(dialog._saved_potential(path, points, "abc"))
-        dialog._save_potential(path, points, values, "abc")
-        np.testing.assert_array_equal(
-            dialog._saved_potential(path, points, "abc"), values
-        )
+        dialog._save_potential(path, points, moved, values, "abc")
+        saved = dialog._saved_potential(path, points, "abc")
+        np.testing.assert_array_equal(saved[0], moved)
+        np.testing.assert_array_equal(saved[1], values)
         self.assertIsNone(dialog._saved_potential(path, points, "abd"))
         self.assertIsNone(dialog._saved_potential(path, points + 1e-6, "abc"))
         with patch.object(dialog, "_charges", return_value=np.array([1.0, 2.0])):
             self.assertIsNone(dialog._saved_potential(path, points, "abc"))
+        # Earlier versions kept the contour as it was.
+        charges = dialog._charges()
+        np.savez(path, digest="abc", charges=charges, points=points, values=values)
+        self.assertIsNone(dialog._saved_potential(path, points, "abc"))
         with open(path, "w", encoding="utf-8") as fh:
             fh.write("damaged")
         self.assertIsNone(dialog._saved_potential(path, points, "abc"))
@@ -350,17 +399,20 @@ class TestReuse(_Case):
         dialog = self._dialog()
         self._select(dialog, A.POTENTIAL)
         dialog._run = lambda worker, _text, done: done()
-        surface = MagicMock(points=np.zeros((1, 3)))
+        surfaces = [MagicMock(points=np.zeros((1, 3))) for _ in range(3)]
         with (
-            patch.object(A, "density_surface", return_value=surface),
+            patch.object(A, "density_surface", side_effect=surfaces),
             patch.object(A, "PotentialWorker") as worker,
         ):
             worker.return_value.values = np.array([0.1])
+            worker.return_value.points = np.ones((1, 3))
             path = os.path.join(folder, "job_potential_density.cube")
             for isovalue in (0.002, 0.0004, 0.002):
                 dialog.spin_iso.setValue(isovalue)
                 dialog._map_potential(path, (1, 2, 3), "abc")
         self.assertEqual(worker.call_count, 2)  # the first one was saved
+        for surface in surfaces:
+            np.testing.assert_array_equal(surface.points, np.ones((1, 3)))
         self.assertEqual(
             sorted(os.listdir(folder)),
             ["job_potential_0.0004.npz", "job_potential_0.002.npz"],
@@ -371,10 +423,9 @@ class TestOuterSurface(unittest.TestCase):
     """The valence density has a small shell in the core of an ECP atom."""
 
     def _kept(self, pieces, coords):
-        view = gui_harness.load_isolated("esp_view")
         ball = np.vstack([np.eye(3), -np.eye(3)])
         points = np.vstack([np.add(c, r * ball) for c, r in pieces])
-        keep = view.outside_cores(points, np.repeat(np.arange(len(pieces)), 6), coords)
+        keep = V.outside_cores(points, np.repeat(np.arange(len(pieces)), 6), coords)
         return keep.reshape(-1, 6).all(axis=1).tolist()
 
     def test_shell_in_the_core_is_dropped(self):
@@ -386,6 +437,253 @@ class TestOuterSurface(unittest.TestCase):
     def test_separate_molecules_cavities_and_small_atoms_stay(self):
         pieces = [((0, 0, 0), 5.0), ((0, 0, 0), 2.0), ((9, 0, 0), 0.3)]
         self.assertEqual(self._kept(pieces, [[3.5, 0, 0], [9, 0, 0]]), [True] * 3)
+
+
+def _heavy_atom(isovalue):
+    """An ECP atom whose density falls below *isovalue* within 1.4 Bohr of it.
+
+    One contracted s function with a node-free hollow, as the 6s of bismuth has where
+    the potential replaces 78 electrons.
+    """
+    engine = gui_harness.load_isolated("mo_engine").BasisSetEngine(
+        [
+            {
+                "type": 0,
+                "center": np.zeros(3),
+                "exps": np.array([0.25, 0.45]),
+                "coeffs": np.array([1.0, -0.64]),
+                "cartesian": False,
+            }
+        ]
+    )
+    matrix = np.ones((1, 1)) / np.sqrt(D.orbital_norms(engine, np.ones((1, 1))))
+    source = (engine, matrix, [2.0])
+    return D.ValenceDensity(source, ["Bi"], [5.0], np.zeros((1, 3)))
+
+
+class TestCoreHoles(unittest.TestCase):
+    """The density surface around the core that an ECP replaces."""
+
+    ISO = 0.02
+
+    def setUp(self):
+        self.atom = _heavy_atom(self.ISO)
+        # Steps that differ, and a corner that is off centre.
+        self.shape = (61, 51, 41)
+        self.low = np.array([-9.0, -8.0, -7.0])
+        self.steps = np.array([17.5, 16.5, 15.5]) / (np.array(self.shape) - 1)
+        axes = [l + s * np.arange(n) for l, s, n in zip(self.low, self.steps, self.shape)]
+        grid = np.meshgrid(*axes, indexing="ij")
+        self.points = np.column_stack([g.ravel(order="F") for g in grid])
+
+    def test_a_hole_wider_than_the_old_limit_is_filled(self):
+        radius = V._core_hole_radius(self.atom, np.zeros(3), self.ISO)
+        self.assertGreater(radius * V.BOHR_TO_ANG, 0.6)
+        rho = self.atom.density(self.points)
+        before = rho.copy()
+        V._fill_core_holes(
+            rho, self.low, self.steps, self.shape, self.atom, self.ISO
+        )
+        away = np.linalg.norm(self.points, axis=1)
+        self.assertTrue((before[away < 0.5 * radius] < self.ISO).any())
+        self.assertTrue((rho[away < radius] >= self.ISO).all())
+        outside = away > radius
+        np.testing.assert_array_equal(rho[outside], before[outside])
+
+    def test_only_atoms_without_their_core_count(self):
+        self.assertEqual(self.atom.missing_cores(), [0])
+        source = (_engine(), np.ones((1, 1)), [2.0])
+        for symbol, charge, missing in (("H", 1.0, []), ("Na", 1.0, [0]), ("X", 0, [])):
+            with self.subTest(symbol=symbol):
+                atom = D.ValenceDensity(source, [symbol], [charge], np.zeros((1, 3)))
+                self.assertEqual(atom.missing_cores(), missing)
+
+    def test_gradient(self):
+        points = np.array([[0.3, -0.2, 0.9], [2.0, 1.0, 0.0]])
+        rho, slope = self.atom.gradient(points)
+        np.testing.assert_allclose(rho, self.atom.density(points))
+        for k in range(3):
+            step = np.zeros(3)
+            step[k] = 1e-4
+            exact = (self.atom.density(points + step) - self.atom.density(points)) / 1e-4
+            np.testing.assert_allclose(slope[:, k], exact, atol=1e-4)
+
+
+class TestOntoTheIsosurface(unittest.TestCase):
+    """The potential belongs to the isosurface, whatever the grid."""
+
+    ISO = 0.002
+
+    def setUp(self):
+        engine = _engine()
+        matrix = np.ones((1, 1)) / np.sqrt(D.orbital_norms(engine, np.ones((1, 1))))
+        self.source = (engine, matrix, [2.0])
+        rays = np.vstack([np.eye(3), -np.eye(3), np.ones((1, 3)) / np.sqrt(3.0)])
+        # As far outside of the isosurface as the contour of a coarse grid.
+        radius = np.linspace(0.0, 6.0, 6001)
+        rho = self._density(np.outer(radius, rays[0]))
+        self.radius = radius[np.flatnonzero(rho >= self.ISO)[-1]]
+        self.points = rays * (self.radius + np.linspace(0.05, 0.2, 7))[:, None]
+
+    def _density(self, points):
+        return D.DensityEngine(*self.source).evaluate_mo_on_grid(None, points)
+
+    def _worker(self, spacing=0.4):
+        contour = self.points * V.BOHR_TO_ANG
+        return V.PotentialWorker(
+            self.source, [2.0], np.zeros((1, 3)), contour, self.ISO, spacing
+        )
+
+    def test_the_vertices_are_moved_before_the_potential(self):
+        self.assertLess(self._density(self.points).max(), 0.95 * self.ISO)
+        worker = self._worker()
+        worker.run()
+        points = worker.points / V.BOHR_TO_ANG
+        np.testing.assert_allclose(self._density(points), self.ISO, rtol=1e-3)
+        potential = E.ElectrostaticPotential(*self.source, [2.0], np.zeros((1, 3)))
+        np.testing.assert_allclose(worker.values, potential.evaluate(points))
+        # The same distance from a spherical atom, so the same potential.
+        self.assertLess(np.ptp(worker.values), 1e-3 * np.abs(worker.values).max())
+
+    def test_a_vertex_is_not_moved_further_than_a_voxel(self):
+        worker = self._worker(spacing=0.1 * V.BOHR_TO_ANG)
+        worker.run()
+        moved = np.abs(worker.points / V.BOHR_TO_ANG - self.points).max(axis=1) > 1e-9
+        self.assertEqual(moved.tolist(), [True, True, True] + [False] * 4)
+
+    def test_cancel_stops_the_moving(self):
+        worker = self._worker()
+        worker.cancel()
+        worker.finished_sig = MagicMock()
+        worker.run()
+        worker.finished_sig.emit.assert_called_once_with(False, V.CANCELLED)
+        self.assertIsNone(worker.values)
+
+
+class TestClippedSurface(_Case):
+    def test_a_surface_that_reaches_a_face_of_the_grid(self):
+        rho = np.zeros((4, 5, 6))
+        rho[1:3, 1:4, 1:5] = 1.0
+        self.assertFalse(D.reaches_edge(rho.ravel(), (6, 5, 4), 0.5))
+        for cell in ((0, 2, 2), (3, 2, 2), (1, 0, 2), (1, 4, 2), (1, 2, 0), (1, 2, 5)):
+            with self.subTest(cell=cell):
+                cut = rho.copy()
+                cut[cell] = 0.5
+                self.assertTrue(D.reaches_edge(cut.ravel(), (6, 5, 4), 0.5))
+
+    def test_the_potential_is_not_computed_on_it(self):
+        dialog = self._dialog()
+        self._select(dialog, A.POTENTIAL)
+        with (
+            patch.object(V, "CubeVisualizer") as cube,
+            patch.object(A, "density_surface", V.density_surface),
+            patch.object(A, "ClippedSurfaceError", V.ClippedSurfaceError),
+            patch.object(A, "PotentialWorker") as worker,
+            patch.object(A.QMessageBox, "warning") as warning,
+        ):
+            cube.return_value.current_grid = _grid(np.ones((3, 3, 3)))
+            dialog._map_potential("a.cube", (1, 2, 3), "abc")
+            dialog._isovalue_entered()
+        worker.assert_not_called()
+        warning.assert_called_once()
+        self.assertIn("Increase the margin", warning.call_args[0][2])
+
+    def test_a_density_picture_says_that_it_is_cut_off(self):
+        dialog = self._dialog()
+        dialog.results[A.ELECTRON] = "a.cube"
+        dialog.redraw()
+        self.assertNotIn("cut off", dialog.lbl_result.text())
+        self.CubeVisualizer.return_value.current_grid = _grid(np.ones((3, 3, 3)))
+        dialog.redraw()
+        self.assertIn("cut off", dialog.lbl_result.text())
+
+
+class TestFollowingTheHost(_Case):
+    def setUp(self):
+        super().setUp()
+        self.dialog = self._dialog()
+        self.mw = self.dialog.parent_dlg.mw
+        self.show = self.CubeVisualizer.return_value.show_iso
+        self.show.side_effect = lambda *a, **k: self.mw.plotter.actors.update(
+            {f"{A._PREFIX}_p": 1}
+        )
+        self.dialog.results[A.ELECTRON] = "a.cube"
+        self.dialog.redraw()
+        self.show.reset_mock()
+
+    def _tick(self):
+        self.dialog.follow_host()
+        return self.show.call_count
+
+    def test_the_picture_comes_back_after_a_redraw_of_the_host(self):
+        self.assertEqual(self._tick(), 0)
+        self.mw.plotter.actors.clear()
+        self.assertEqual(self._tick(), 1)
+        self.assertEqual(self._tick(), 1)
+
+    def test_it_is_not_drawn_on_another_structure(self):
+        shown = self.mw.current_mol
+        for other in (None, _Molecule([[0.0, 0.0, 0.0]]), _Molecule(np.ones((2, 3)))):
+            with self.subTest(other=other):
+                self.show.reset_mock()
+                self.mw.current_mol = other
+                self.mw.plotter.actors.clear()
+                self.dialog.redraw()
+                self.assertEqual(self._tick(), 0)
+                self.assertIn("another structure", self.dialog.lbl_result.text())
+                self.mw.current_mol = shown
+                self.assertEqual(self._tick(), 1)
+                self.assertIn("a.cube", self.dialog.lbl_result.text())
+
+    def test_it_waits_while_a_vibration_is_played_or_saved(self):
+        for state in ("is_playing", "_gif_saving"):
+            with self.subTest(state=state):
+                self.show.reset_mock()
+                self.mw.plotter.actors.clear()
+                setattr(self.dialog.parent_dlg.freq_dlg, state, True)
+                self.assertEqual(self._tick(), 0)
+                setattr(self.dialog.parent_dlg.freq_dlg, state, False)
+                self.assertEqual(self._tick(), 1)
+
+    def test_a_structure_drawn_without_becoming_current_gets_no_picture(self):
+        """As the force window does with an earlier step."""
+        self.mw.plotter.actors.clear()
+        self.mw.view_3d_manager.atom_positions_3d = np.ones((2, 3))
+        self.dialog.redraw()  # as another opacity does
+        self.assertEqual(self._tick(), 0)
+        self.assertIn("another structure", self.dialog.lbl_result.text())
+        self.mw.view_3d_manager.atom_positions_3d = self.mw.current_mol.GetPositions()
+        self.assertEqual(self._tick(), 1)
+
+    def test_a_result_stays_with_its_structure_when_the_output_is_reloaded(self):
+        self.dialog._coords[A.ELECTRON] = self.mw.current_mol.GetPositions()
+        self.dialog._data["coords"] = [[0.0, 0.0, 0.0], [0.0, 0.0, 9.0]]
+        self.mw.plotter.actors.clear()
+        self.assertEqual(self._tick(), 1)
+        self.mw.current_mol = _Molecule(self.dialog._data["coords"])
+        self.mw.plotter.actors.clear()
+        self.assertEqual(self._tick(), 1)
+        self.assertIn("another structure", self.dialog.lbl_result.text())
+
+    def test_a_failing_picture_is_tried_once(self):
+        self.show.side_effect = RuntimeError("VTK")
+        self.mw.plotter.actors.clear()
+        with self.assertLogs(level="WARNING"):
+            self._tick()
+        self.assertEqual(self._tick(), 1)
+
+    def test_a_result_without_a_surface_is_not_drawn_again_and_again(self):
+        self.show.side_effect = None
+        self.mw.plotter.actors.clear()
+        self._tick()
+        self.show.reset_mock()
+        self.assertEqual(self._tick(), 0)
+
+    def test_closing_survives_a_3d_view_that_is_gone(self):
+        self.mw.plotter.remove_actor.side_effect = RuntimeError("deleted")
+        event = MagicMock()
+        self.dialog.closeEvent(event)
+        event.accept.assert_called_once()
 
 
 class TestRunning(_Case):
@@ -522,6 +820,29 @@ class TestPotential(unittest.TestCase):
     def test_stopping(self):
         points = np.ones((5000, 3))
         self.assertIsNone(self._potential().evaluate(points, lambda _f: False))
+
+    def test_no_points(self):
+        self.assertEqual(self._potential().evaluate(np.zeros((0, 3))).shape, (0,))
+
+    def test_a_ghost_atom_adds_nothing_at_its_own_place(self):
+        points = np.array([[0.0, 0.0, 2.0]])
+        ghost = E.ElectrostaticPotential(
+            self.engine, np.ones((1, 1)), [2.0], [1.0, 0.0], [[0, 0, 0], [0, 0, 2.0]]
+        )
+        np.testing.assert_array_equal(
+            ghost.evaluate(points), self._potential().evaluate(points)
+        )
+
+    def test_negative_occupations_of_natural_orbitals_count(self):
+        coeffs = [{"coeff": 1.0}]
+        orbitals = {
+            str(k): {"spin": "restricted", "occ": occ, "coeffs": coeffs}
+            for k, occ in enumerate((1.99, 0.03, -0.02))
+        }
+        listed = [{"occ": o["occ"]} for o in orbitals.values()]
+        rows, weights = D.occupied_orbitals(orbitals, listed)
+        self.assertEqual(len(rows), 3)
+        self.assertAlmostEqual(sum(weights), 2.0)
 
     def test_threads_give_the_same_values(self):
         points = np.random.default_rng(0).normal(size=(5000, 3))

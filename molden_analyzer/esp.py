@@ -7,11 +7,12 @@ potential is a derivative of the Boys function F_0.
 
 import math
 from concurrent.futures import ThreadPoolExecutor
+from itertools import islice
 
 import numpy as np
 
 #: Products of primitives whose potential stays below this are left out (a.u.).
-_THRESHOLD = 1e-9
+_THRESHOLD = 1e-11
 #: Beyond this argument the Boys function equals its asymptotic form.
 _LARGE_T = 40.0
 _STEP = 0.1
@@ -152,8 +153,11 @@ class ElectrostaticPotential:
                 for a, ca in zip(exps_i, radial_i):
                     for b, cb in zip(exps_j, radial_j):
                         p = a + b
-                        # The exponential alone decides for distant pairs.
                         size = abs(ca * cb) * largest * 2.0 * math.pi / p
+                        if la + lb > 0:
+                            size *= (1.0 + math.sqrt(squared) + 1.0 / math.sqrt(p)) ** (
+                                la + lb
+                            )
                         if size * math.exp(-a * b / p * squared) < _THRESHOLD:
                             continue
                         centre = (a * centres[i] + b * centres[j]) / p
@@ -188,9 +192,20 @@ class ElectrostaticPotential:
             for order, found in groups.items()
         }
 
+    @staticmethod
+    def _step(order, count):
+        """Hermite centres of one task for *count* points."""
+        return max(1, _BLOCK // max(1, count) // (1 + order // 3))
+
+    def _task_count(self, count):
+        return sum(
+            math.ceil(len(exps) / self._step(order, count))
+            for order, (exps, _centres, _coeffs) in self._groups.items()
+        )
+
     def _tasks(self, count):
         for order, (exps, centres, coeffs) in self._groups.items():
-            step = max(1, _BLOCK // max(1, count) // (1 + order // 3))
+            step = self._step(order, count)
             for i in range(0, len(exps), step):
                 part = slice(i, i + step)
                 yield order, exps[part], centres[part], coeffs[part]
@@ -226,31 +241,44 @@ class ElectrostaticPotential:
         return result
 
     def evaluate(self, points, progress=None, workers=1):
-        """V at *points* (N, 3) in Hartree per unit charge.
+        """V at *points* (N, 3) in Hartree per unit charge (a.u.).
 
         *progress(fraction)* may return False to stop; the result is then None.
         """
         points = np.asarray(points, dtype=float).reshape(-1, 3)
-        distance = np.linalg.norm(points[:, None, :] - self.nuclei[None, :, :], axis=2)
-        with np.errstate(divide="ignore"):
-            potential = (self.charges / distance).sum(axis=1)
+        if len(points) == 0:
+            return np.zeros(0, dtype=float)
+        potential = np.zeros(len(points), dtype=float)
+        nonzero = self.charges != 0.0
+        if nonzero.any():
+            for start in range(0, len(points), 2000):
+                part = points[start : start + 2000]
+                distance = np.linalg.norm(
+                    part[:, None, :] - self.nuclei[None, nonzero, :], axis=2
+                )
+                with np.errstate(divide="ignore"):
+                    potential[start : start + 2000] = (
+                        self.charges[nonzero] / distance
+                    ).sum(axis=1)
         chunks = [slice(i, i + 2000) for i in range(0, len(points), 2000)]
-        jobs = [
+        total = sum(self._task_count(len(points[chunk])) for chunk in chunks)
+        # Made on demand: a large molecule on a fine grid has millions of them.
+        jobs = (
             (chunk, task)
             for chunk in chunks
             for task in self._tasks(len(points[chunk]))
-        ]
+        )
+        done = 0
         with ThreadPoolExecutor(max(1, workers)) as pool:
-            for start in range(0, len(jobs), 8 * workers):
-                batch = jobs[start : start + 8 * workers]
+            while batch := list(islice(jobs, 8 * max(1, workers))):
                 parts = pool.map(
                     lambda job: self._electronic(points[job[0]], *job[1]), batch
                 )
                 for (chunk, _task), part in zip(batch, parts):
                     potential[chunk] -= part
-                if progress is not None:
-                    if progress((start + len(batch)) / len(jobs)) is False:
-                        return None
+                done += len(batch)
+                if progress is not None and progress(done / total) is False:
+                    return None
         return potential
 
 

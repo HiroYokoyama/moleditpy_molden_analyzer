@@ -12,6 +12,16 @@ import numpy as np
 from .esp import shell_parts
 
 
+#: Below this share of Z^3 the density at a nucleus lacks the 1s electrons.
+_CORE_SHARE = 0.05
+#: Elements for which a charge of 1 or 2 is that of the whole nucleus.
+_NO_CORE = ("H", "D", "T", "He")
+
+
+class ClippedSurfaceError(ValueError):
+    """The isosurface does not fit in the grid that the density was computed on."""
+
+
 class IncompleteOrbitalsError(ValueError):
     """The output does not list the orbitals that the density needs."""
 
@@ -23,7 +33,8 @@ def _occupation(orbital):
 def occupied_orbitals(mo_coeffs, orbital_energies, spin_density=False):
     """(coefficient rows, weights) of the occupied orbitals.
 
-    A weight is the occupation, negative for beta orbitals in a spin density.
+    A weight is the occupation, negative for beta orbitals in a spin density. Natural
+    orbitals of relaxed MP2 and CI densities may have one slightly below zero.
     Raises IncompleteOrbitalsError when electrons would be missing.
     """
     if spin_density and not any(
@@ -34,15 +45,16 @@ def occupied_orbitals(mo_coeffs, orbital_energies, spin_density=False):
             "output lists one set."
         )
     rows, weights = [], []
+    found = 0.0
     for orbital in (mo_coeffs or {}).values():
         occ = _occupation(orbital)
         if abs(occ) < 1e-6:
             continue
         rows.append([c["coeff"] for c in orbital.get("coeffs") or []])
+        found += occ
         beta = spin_density and orbital.get("spin") == "beta"
         weights.append(-occ if beta else occ)
     listed = sum(_occupation(o) for o in orbital_energies or [])
-    found = sum(abs(w) for w in weights)
     if not rows or not all(rows) or (listed and abs(found - listed) > 0.01):
         raise IncompleteOrbitalsError(
             "The density needs the coefficients of every occupied orbital, "
@@ -165,3 +177,58 @@ class DensityEngine:
         """The density at *grid_coords* (N, 3) in Bohr, in electrons per cubic Bohr."""
         orbitals = self.engine.evaluate_mos_on_grid(grid_coords, self.matrix)
         return (orbitals**2) @ self.weights
+
+
+class ValenceDensity:
+    """The density as the surface code of the ESP Analyzer asks for it, in Bohr.
+
+    *source* is (engine, matrix, weights), *charges* the nuclear charges, reduced where
+    an ECP replaces the core. *stop()* returning True raises InterruptedError.
+    """
+
+    def __init__(self, source, symbols, charges, coords, stop=None):
+        self._stop = stop
+        self._density = DensityEngine(*source)
+        self.symbols = list(symbols)
+        self.charges = np.asarray(charges, dtype=float)
+        self.coords = np.asarray(coords, dtype=float).reshape(-1, 3)
+
+    def density(self, points):
+        """Electron density at *points* (N, 3)."""
+        points = np.asarray(points, dtype=float).reshape(-1, 3)
+        parts = []
+        for start in range(0, len(points), 50000):
+            if self._stop is not None and self._stop():
+                raise InterruptedError("stopped by the user")
+            part = points[start : start + 50000]
+            parts.append(self._density.evaluate_mo_on_grid(None, part))
+        return np.concatenate(parts) if parts else np.zeros(0)
+
+    def gradient(self, points):
+        """Density and its gradient, by central differences."""
+        points = np.asarray(points, dtype=float).reshape(-1, 3)
+        step = 1e-3 * np.eye(3)
+        slopes = [
+            (self.density(points + s) - self.density(points - s)) / 2e-3 for s in step
+        ]
+        return self.density(points), np.stack(slopes, axis=1)
+
+    def missing_cores(self):
+        """Indices of the atoms whose core electrons an ECP replaces."""
+        rho = self.density(self.coords)
+        return [
+            k
+            for k, (symbol, charge, r) in enumerate(
+                zip(self.symbols, self.charges, rho)
+            )
+            if (charge > 2 and r < _CORE_SHARE * charge**3)
+            or (0 < charge <= 2 and symbol not in _NO_CORE)
+        ]
+
+
+def reaches_edge(rho, dims, isovalue):
+    """Whether the region above *isovalue* touches a face of the grid."""
+    above = rho.reshape(tuple(dims)[::-1]) >= isovalue
+    return any(
+        above.take(side, axis=axis).any() for axis in range(3) for side in (0, -1)
+    )

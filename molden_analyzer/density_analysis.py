@@ -29,10 +29,12 @@ from PySide6.QtWidgets import (
 
 from ._qt_callbacks import connect_queued
 from .density import (
+    ClippedSurfaceError,
     DensityEngine,
     IncompleteOrbitalsError,
     fingerprint,
     orbital_norms,
+    reaches_edge,
 )
 from .density_source import UnknownChargesError, molecular_charge, occupied
 from .mo_analysis import _RUNNING_WORKERS, MODialog, to_canonical_coefficients
@@ -45,6 +47,7 @@ from .settings import load_section, save_section
 
 try:
     from .esp_view import (
+        ACTOR,
         COLORMAPS,
         PotentialWorker,
         clear_potential,
@@ -53,6 +56,7 @@ try:
     )
     from .vis import CubeVisualizer
 except ImportError:  # no pyvista: the window opens but draws nothing
+    ACTOR = "density_potential"
     COLORMAPS = ("jet_r",)
     PotentialWorker = clear_potential = density_surface = draw_potential = None
     CubeVisualizer = None
@@ -87,6 +91,26 @@ DEFAULTS = {
     POTENTIAL: {**_COMMON, "iso": 0.002, "opacity": 0.5, "cmap": COLORMAPS[0]},
 }
 _PREFIX = "density_iso"
+_ACTORS = (f"{_PREFIX}_p", f"{_PREFIX}_n", ACTOR)
+_SAME_ATOM = 0.01  # Angstrom
+_ELSEWHERE = (
+    "The 3D view shows another structure. The picture comes back with the one that the "
+    "density belongs to."
+)
+_CLIPPED = (
+    "\nThe surface is cut off by the grid. Increase the margin and press Regenerate."
+)
+
+
+def same_geometry(mol, coords):
+    """Whether the RDKit molecule *mol* has its atoms at *coords* (Angstrom)."""
+    if mol is None or mol.GetNumConformers() == 0:
+        return False
+    positions = np.asarray(mol.GetConformer().GetPositions(), dtype=float)
+    expected = np.asarray(coords, dtype=float)
+    return positions.shape == expected.shape and bool(
+        np.allclose(positions, expected, rtol=0.0, atol=_SAME_ATOM)
+    )
 
 
 class DensityDialog(QDialog):
@@ -120,8 +144,15 @@ class DensityDialog(QDialog):
         self._charge = 0  # of the molecule, for the potential
         self._refused_iso = None
         self._loading = False
+        self._hidden = False  # while the 3D view shows another structure
+        self._drawn = []  # names of the actors on screen
+        self._coords = {}  # of the structure that each result belongs to
         self._build()
         self._load_controls()
+        self.timer = QTimer(self)
+        self.timer.setInterval(250)
+        self.timer.timeout.connect(self.follow_host)
+        self.timer.start()
 
     # -- window ------------------------------------------------------------
 
@@ -309,6 +340,7 @@ class DensityDialog(QDialog):
         self._load_controls()
         self._show_result("")
         self._clear()
+        self._hidden = False
         self.redraw()
 
     def _pick_color(self, key):
@@ -389,11 +421,14 @@ class DensityDialog(QDialog):
             part,
         )
 
+        coords = np.array(self._data["coords"], dtype=float)
+
         def done():
             if kind == POTENTIAL:
                 self._map_potential(path, (engine, matrix, weights), digest, again)
             else:
                 self.results[kind] = path
+                self._coords[kind] = coords
                 self.redraw()
 
         if reusable:
@@ -451,7 +486,7 @@ class DensityDialog(QDialog):
         return note
 
     def _saved_potential(self, path, points, digest):
-        """Values saved for this density at exactly these points, or None."""
+        """(vertices, values) saved for this density and contour, or None."""
         if not os.path.exists(path):
             return None
         try:
@@ -460,8 +495,9 @@ class DensityDialog(QDialog):
                     str(saved["digest"]) == digest
                     and np.array_equal(saved["charges"], self._charges())
                     and np.array_equal(saved["points"], points)
+                    and "vertices" in saved  # not before they were moved
                 ):
-                    return saved["values"]
+                    return saved["vertices"], saved["values"]
         except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as e:
             logging.warning("Density: could not read %s: %s", path, e)
         return None
@@ -469,13 +505,14 @@ class DensityDialog(QDialog):
     def _charges(self):
         return np.array(self._data["nuclear_charges"], dtype=float)
 
-    def _save_potential(self, path, points, values, digest):
+    def _save_potential(self, path, points, vertices, values, digest):
         try:
             np.savez(
                 path,
                 digest=digest,
                 charges=self._charges(),
                 points=points,
+                vertices=vertices,
                 values=values,
             )
         except OSError as e:
@@ -497,12 +534,22 @@ class DensityDialog(QDialog):
         isovalue = self.spin_iso.value()
         try:
             surface = density_surface(
-                self.parent_dlg.mw, path, isovalue, self._data["coords"]
+                self.parent_dlg.mw,
+                path,
+                isovalue,
+                source,
+                self._data["atoms"],
+                self._charges(),
+                self._data["coords"],
             )
         except (TypeError, ValueError) as e:
-            logging.warning("Density: reading the surface failed: %s", e)
+            clipped = isinstance(e, ClippedSurfaceError)
+            if not clipped:
+                logging.warning("Density: reading the surface failed: %s", e)
             self._refused_iso = isovalue
-            QMessageBox.warning(self, dict(KINDS)[POTENTIAL], _UNREADABLE)
+            QMessageBox.warning(
+                self, dict(KINDS)[POTENTIAL], str(e) if clipped else _UNREADABLE
+            )
             return
         if surface is None:
             # Leaving the field for the message reports the same value again.
@@ -519,7 +566,11 @@ class DensityDialog(QDialog):
         if again:
             self._remove_potentials(base)
 
-        def show(values):
+        contour = np.array(surface.points)
+
+        def show(vertices, values):
+            surface.points = vertices
+            self._coords[POTENTIAL] = np.array(self._data["coords"], dtype=float)
             first = POTENTIAL not in self.results
             self.results[POTENTIAL] = {
                 "path": path,
@@ -537,17 +588,22 @@ class DensityDialog(QDialog):
 
         saved = None
         if not again:
-            saved = self._saved_potential(store, surface.points, digest)
+            saved = self._saved_potential(store, contour, digest)
         if saved is not None:
-            show(saved)
+            show(*saved)
             return
         worker = PotentialWorker(
-            *source, self._data["nuclear_charges"], self._data["coords"], surface.points
+            source,
+            self._data["nuclear_charges"],
+            self._data["coords"],
+            contour,
+            isovalue,
+            float(surface.field_data["spacing"][0]),
         )
 
         def done():
-            self._save_potential(store, surface.points, worker.values, digest)
-            show(worker.values)
+            self._save_potential(store, contour, worker.points, worker.values, digest)
+            show(worker.points, worker.values)
 
         self._run(worker, "Calculating the electrostatic potential...", done)
 
@@ -568,6 +624,8 @@ class DensityDialog(QDialog):
         result = self.results.get(POTENTIAL)
         if self.kind != POTENTIAL or result is None or self._busy():
             return
+        if not np.array_equal(self._structure(), self._data["coords"]):
+            return  # the output was reloaded, and "Calculate" starts from it
         if self.spin_iso.value() not in (result["iso"], self._refused_iso):
             self._map_potential(result["path"], result["source"], result["digest"])
 
@@ -632,8 +690,61 @@ class DensityDialog(QDialog):
         if self.progress_dialog is not None:
             dialog, self.progress_dialog = self.progress_dialog, None
             dialog.close()
+            dialog.deleteLater()
 
     # -- drawing -----------------------------------------------------------
+
+    def _structure(self):
+        """Coordinates that the result shown was computed at.
+
+        Reloading a running job replaces those of the output.
+        """
+        return self._coords.get(self.kind, self._data["coords"])
+
+    def _shows_structure(self):
+        """Whether the 3D view shows the structure that the result belongs to."""
+        for name in ("freq_dlg", "traj_dlg"):
+            window = getattr(self.parent_dlg, name, None)
+            for state in ("is_playing", "_gif_saving"):
+                if getattr(window, state, False) is True:
+                    return False
+        coords = np.asarray(self._structure(), dtype=float)
+        # Some windows draw earlier structures without making them current.
+        view = getattr(self.parent_dlg.mw, "view_3d_manager", None)
+        drawn = getattr(view, "atom_positions_3d", None)
+        if isinstance(drawn, np.ndarray) and not (
+            drawn.shape == coords.shape
+            and np.allclose(drawn, coords, rtol=0.0, atol=_SAME_ATOM)
+        ):
+            return False
+        return same_geometry(getattr(self.parent_dlg.mw, "current_mol", None), coords)
+
+    def _plotter(self):
+        return getattr(self.parent_dlg.mw, "plotter", None)
+
+    def _overlay_is_missing(self):
+        """Whether MoleditPy removed what is drawn, by drawing the structure again."""
+        actors = getattr(self._plotter(), "actors", {})
+        return not all(name in actors for name in self._drawn)
+
+    def follow_host(self):
+        """Hide the picture of a structure that is not shown; restore a cleared one."""
+        if self._is_closing or self._busy() or self.results.get(self.kind) is None:
+            return
+        try:
+            if not self._shows_structure():
+                self._hide()
+            elif self._hidden or self._overlay_is_missing():
+                self.redraw()
+        except (RuntimeError, AttributeError, ValueError) as e:
+            logging.warning("Density: could not draw the picture again: %s", e)
+
+    def _hide(self):
+        """Take the picture off another structure, and say why."""
+        if not self._hidden:
+            self._hidden = True
+            self._clear()
+            self._show_result(_ELSEWHERE)
 
     def fit_range(self, _checked=False):
         """Color range from the lowest to the highest value on the surface."""
@@ -643,6 +754,9 @@ class DensityDialog(QDialog):
         self._loading = True
         self.spin_vmin.setValue(float(result["values"].min()))
         self.spin_vmax.setValue(float(result["values"].max()))
+        if self.spin_vmin.value() >= self.spin_vmax.value():  # a spherical atom
+            self.spin_vmin.setValue(self.spin_vmin.value() - 1e-4)
+            self.spin_vmax.setValue(self.spin_vmax.value() + 1e-4)
         self._loading = False
         self.redraw()
 
@@ -651,6 +765,17 @@ class DensityDialog(QDialog):
         result = self.results.get(self.kind)
         if self._loading or result is None:
             return
+        if not self._shows_structure():
+            self._hide()
+            return
+        self._hidden = False
+        self._drawn = []  # a failure is not repeated by the timer
+        self._draw(result)
+        actors = getattr(self._plotter(), "actors", {})
+        self._drawn = [name for name in _ACTORS if name in actors]
+
+    def _draw(self, result):
+        """Draw *result*, which is one of the current kind."""
         options = {
             "opacity": self.spin_opacity.value(),
             "style": self.combo_style.currentText().lower(),
@@ -671,9 +796,12 @@ class DensityDialog(QDialog):
             name_prefix=_PREFIX,
             **options,
         )
-        self._show_result(
-            f"Cube file: {os.path.basename(result)}", read_generation_settings(result)
-        )
+        text = f"Cube file: {os.path.basename(result)}"
+        grid = visualizer.current_grid
+        density = np.abs(np.asarray(grid.point_data["values"], dtype=float))
+        if reaches_edge(density, grid.dimensions, self.spin_iso.value()):
+            text += _CLIPPED
+        self._show_result(text, read_generation_settings(result))
 
     def _draw_potential(self, result, options):
         limits = (self.spin_vmin.value(), self.spin_vmax.value())
@@ -707,13 +835,14 @@ class DensityDialog(QDialog):
 
     def _clear(self):
         """Remove what this window has drawn."""
-        plotter = getattr(self.parent_dlg.mw, "plotter", None)
+        plotter = self._plotter()
         if plotter is None or clear_potential is None:
             return
         plotter.remove_actor(f"{_PREFIX}_p")
         plotter.remove_actor(f"{_PREFIX}_n")
         clear_potential(plotter)
         plotter.render()
+        self._drawn = []
 
     def reject(self):
         """Route Esc through close() so closeEvent cleanup always runs."""
@@ -723,9 +852,13 @@ class DensityDialog(QDialog):
     def closeEvent(self, event):
         """Stop the calculation, keep the settings and clear the 3D view."""
         self._is_closing = True
+        self.timer.stop()
         self._cancel()
         self._close_progress()
         self._store_controls()
-        self._clear()
+        try:
+            self._clear()
+        except (RuntimeError, AttributeError) as e:
+            logging.debug("Density: the 3D view is already gone: %s", e)
         # accept(), not super(): QDialog.closeEvent would come back through close().
         event.accept()
