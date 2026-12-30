@@ -1,7 +1,7 @@
 """Plugin entry points and metadata for the Molden Analyzer plugin."""
 
 PLUGIN_NAME = "Molden Analyzer"
-PLUGIN_VERSION = "1.4.1"
+PLUGIN_VERSION = "1.4.2"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Analyzer for Molden files (.molden, .molden.input, .mold) from ORCA, "
@@ -22,7 +22,11 @@ _context = None  # Stored from initialize() so run() can use the registry API
 
 
 def _open_molden_file(path, context):
-    """Parse and display a Molden file using the context registry for window management."""
+    """Parse and display a Molden file using the context registry for window management.
+
+    False if the user keeps the document that is open: MoleditPy then leaves its name
+    alone. None if the file could not be read, True once it is shown.
+    """
     QApplication.processEvents()
     mw = context.get_main_window()
 
@@ -36,14 +40,29 @@ def _open_molden_file(path, context):
     if parser is None:  # cancelled by the user
         return
 
-    # Close existing window if open
+    from .document import (
+        clear_document,
+        confirm_new_document,
+        is_same_file,
+        start_history,
+    )
+
     existing = context.get_window("analyzer")
+    # Reading the file shown again is no new document.
+    new_document = not is_same_file(path, getattr(existing, "file_path", None))
+    if new_document and not confirm_new_document(mw):
+        return False
+
+    # Close existing window if open
     if existing is not None:
         try:
             if existing.close() is False:
-                return
+                return False
         except (RuntimeError, AttributeError) as e:
             logging.warning("Could not close the previous analyzer window: %s", e)
+
+    if new_document:
+        clear_document(mw)
 
     # New result loaded — any atom colors applied to the previous molecule's
     # indices must not bleed onto this (possibly differently-indexed) one.
@@ -66,7 +85,10 @@ def _open_molden_file(path, context):
     # reframe the camera after drawing. Without it the newly loaded molecule
     # keeps the previous view's zoom/center and can fall outside the sphere.
     win.load_structure_3d(fit_camera=True)
+    if new_document:
+        start_history(mw)
     QApplication.processEvents()
+    return True
 
 
 def _open_molden_analyzer_empty(context):
@@ -111,7 +133,8 @@ def _on_document_reset(context):
     bleed onto a differently-indexed molecule loaded afterwards.
     """
     win = context.get_window("analyzer")
-    if win is not None:
+    # Not while that window clears the document for the file it is opening.
+    if win is not None and getattr(win, "opening", False) is not True:
         try:
             win.close()
         except (RuntimeError, AttributeError) as e:
@@ -150,6 +173,23 @@ def _is_molden_file(path):
 _OPENER_EXTENSIONS = (".molden", ".mold", ".molf", ".input")
 
 
+def _open_for_host(path, context):
+    """Open *path* for MoleditPy, which names its document after any opened file.
+
+    A file that was not opened must not rename a document that stays. With no document,
+    None counts as handled: at its start, MoleditPy would hand a declined file to the
+    next opener, and the ORCA analyzer takes any .out without looking.
+    """
+    from .document import has_document
+
+    opened = _open_molden_file(path, context)
+    if opened or not has_document(context.get_main_window()):
+        return None if opened is False else opened
+    if _can_decline(context):
+        return False
+    raise ValueError(f"{path} was not opened: the open document stays")
+
+
 def initialize(context):
     """Initialize the Molden Analyzer plugin: file openers, drop handler and menu entry."""
     global _context
@@ -160,8 +200,7 @@ def initialize(context):
             if _can_decline(context):
                 return False
             raise ValueError(f"{path} is not a Molden file")
-        _open_molden_file(path, context)
-        return True
+        return _open_for_host(path, context)
 
     def handle_drop(path):
         from .utils import is_molden_path

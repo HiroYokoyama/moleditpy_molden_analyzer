@@ -3,6 +3,15 @@
 Compiled from the GitHub release notes, pull requests and git history. Dates
 are those of the GitHub releases.
 
+## 1.4.2 — 2026-12-30
+
+- **Opening another output file starts a new document in MoleditPy**, as its own File > Open does:
+  - A molecule that was not saved was replaced without a question. MoleditPy now asks whether to save it; Cancel leaves everything as it was.
+  - The 2D drawing, the 3D constraints and the undo history of the molecule before stayed behind the new structure. They are cleared now.
+  - A file that was not opened, because its loading was cancelled or failed, still gave its name to the document that stayed. It no longer does.
+  - Windows of other plugins that show the molecule before can close with it, as on File > New.
+  - Nothing of this happens when the same file is read again.
+
 ## 1.4.1 — 2026-12-30
 
 - **Density / ESP window**, fixes that the ESP Analyzer plugin already has:

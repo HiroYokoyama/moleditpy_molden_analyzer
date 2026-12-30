@@ -65,6 +65,10 @@ SCF, thermal, NBO) was removed, and `parser.py` is a new Molden reader.
   the path is deliberately a parameter, because the dialog tests redirect each
   module's `__file__` at a temp dir to keep the suite from writing into the
   package source tree.
+- `document.py` — opening another output file starts a new document in MoleditPy:
+  unsaved work is offered for saving, the old document is cleared, and undo starts at
+  the opened structure. The same file is in the ORCA, Gaussian, GAMESS, Molden, Quantum
+  ESPRESSO and VASP analyzers; keep it identical.
 - `utils.py` — shared helpers: `save_json_atomic`, `get_default_export_path`,
   and `notify(owner, message, timeout)`. `notify` is the only supported way to
   reach the host's status bar; it walks `self.context` / `parent_dlg` /

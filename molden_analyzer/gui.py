@@ -25,6 +25,12 @@ from PySide6.QtCore import QSize, Qt, QObject, QEvent, QTimer, QUrl
 from .fixed_theme import FixedTheme
 from .loading import load_molden_parser
 from .parser import classify_imaginary
+from .document import (
+    clear_document,
+    confirm_new_document,
+    is_same_file,
+    start_history,
+)
 from .utils import (
     normalize_atom_symbol,
     determine_bonds_without_dummies,
@@ -234,6 +240,7 @@ class MoldenAnalyzerDialog(QDialog):
         self.mw = parent
         self.parser = parser
         self.file_path = file_path
+        self.opening = False  # while the document is cleared for a file
         self.context = context
 
         self.setWindowTitle(f"Molden Analyzer (v{PLUGIN_VERSION})")
@@ -836,8 +843,20 @@ class MoldenAnalyzerDialog(QDialog):
 
         self.load_file(path)
 
+    def _clear_document(self):
+        """Empty MoleditPy's document, which closes every analyzer but this one."""
+        self.opening = True
+        try:
+            clear_document(self.mw)
+        finally:
+            self.opening = False
+
     def load_file(self, path):
         """Load a file and update UI"""
+        new_document = not is_same_file(path, self.file_path)
+        if new_document and not confirm_new_document(self.mw):
+            return
+
         # Close existing dialogs to prevent confusion
         if not self.close_all_sub_dialogs():
             return
@@ -853,6 +872,9 @@ class MoldenAnalyzerDialog(QDialog):
                 notify(self, "Loading cancelled", 3000)
                 return
 
+            if new_document:
+                self._clear_document()
+
             self.parser = new_parser
             self.file_path = path
 
@@ -865,6 +887,8 @@ class MoldenAnalyzerDialog(QDialog):
             # Auto-load 3D structure. This is a fresh file load, so frame the
             # molecule once (fit_camera=True); later analysis popups won't refit.
             self.load_structure_3d(fit_camera=True)
+            if new_document:
+                start_history(self.mw)
             self.update_button_states()
 
             notify(self, f"Successfully loaded: {os.path.basename(path)}", 5000)
